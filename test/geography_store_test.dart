@@ -1244,4 +1244,590 @@ void main() {
       },
     );
   });
+
+  group('Cascading Multi-Select Geography API & Store', () {
+    test(
+      'fetchContinents ve fetchContinentsRemote sorgu parametresi ile yanıt ayrıştırmasını doğrular',
+      () async {
+        final capturedRequests = <Uri>[];
+        final mockClient = MockClient((request) async {
+          capturedRequests.add(request.url);
+          if (request.url.path == '/geography/tree') {
+            return _envelopeResponse(_sampleTreePayload());
+          }
+          if (request.url.path == '/geography/continents') {
+            final lang = request.url.queryParameters['lang'] ?? 'tr';
+            return _envelopeResponse(<String, dynamic>{
+              'lang': lang,
+              'continents': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'cont-eu',
+                  'code': 'EUROPE',
+                  'name': lang == 'en' ? 'Europe' : 'Avrupa',
+                  'default_name': 'Europe',
+                  'name_translations': <String, String>{
+                    'tr': 'Avrupa',
+                    'en': 'Europe',
+                  },
+                  'image_url': 'https://cdn.beenhere.dev/geo/europe.jpg',
+                  'regions_count': 4,
+                  'countries_count': 20,
+                  'places_count': 100,
+                  'routes_count': 12,
+                },
+                <String, dynamic>{
+                  'id': 'cont-as',
+                  'code': 'asia',
+                  'name': lang == 'en' ? 'Asia' : 'Asya',
+                  'default_name': 'Asia',
+                  'name_translations': <String, String>{
+                    'tr': 'Asya',
+                    'en': 'Asia',
+                  },
+                  'image_url': 'https://cdn.beenhere.dev/geo/asia.jpg',
+                  'regions_count': 5,
+                  'countries_count': 18,
+                  'places_count': 80,
+                  'routes_count': 9,
+                },
+              ],
+              'total': 6,
+            });
+          }
+          return http.Response('Not Found', 404);
+        });
+
+        final apiClient = BeenHereApiClient(
+          baseUrl: 'http://localhost:3000',
+          client: mockClient,
+        );
+        final apiService = GeographyApiService(apiClient: apiClient);
+        final store = GeographyStore(apiService: apiService);
+
+        final directResponse = await apiService.fetchContinents(lang: 'tr');
+        expect(capturedRequests.last.path, '/geography/continents');
+        expect(capturedRequests.last.queryParameters, <String, String>{
+          'lang': 'tr',
+        });
+        expect(directResponse.lang, 'tr');
+        expect(directResponse.total, 6);
+        expect(directResponse.continents.length, 2);
+
+        final europe = directResponse.continents.first;
+        expect(europe.id, 'cont-eu');
+        expect(europe.code, 'EUROPE');
+        expect(europe.name, 'Avrupa');
+        expect(europe.defaultName, 'Europe');
+        expect(europe.localizedName('tr'), 'Avrupa');
+        expect(europe.localizedName('en'), 'Europe');
+        expect(europe.continentFilter, ContinentFilter.europe);
+        expect(europe.imageUrl, 'https://cdn.beenhere.dev/geo/europe.jpg');
+        expect(europe.regionsCount, 4);
+        expect(europe.countriesCount, 20);
+        expect(europe.placesCount, 100);
+        expect(europe.routesCount, 12);
+
+        expect(directResponse.continents.last.code, 'ASIA');
+        expect(directResponse.continents.last.continentFilter, ContinentFilter.asia);
+
+        // Store _lang varsayılanı ve ensureLoaded(lang: 'en') sonrası delegasyon
+        await store.ensureLoaded(lang: 'en');
+        final storeResponse = await store.fetchContinentsRemote();
+        expect(capturedRequests.last.path, '/geography/continents');
+        expect(capturedRequests.last.queryParameters['lang'], 'en');
+        expect(storeResponse.lang, 'en');
+        expect(storeResponse.continents.first.name, 'Europe');
+
+        // Açık dil parametresi store _lang değerini geçersiz kılmalı
+        final overrideResponse = await store.fetchContinentsRemote(lang: 'tr');
+        expect(capturedRequests.last.queryParameters['lang'], 'tr');
+        expect(overrideResponse.lang, 'tr');
+
+        apiClient.close();
+      },
+    );
+
+    test(
+      'fetchRegions ve fetchRegionsRemote virgülle ayrılmış continents, q temizliğini ve grouped ayrıştırmasını doğrular',
+      () async {
+        final capturedRequests = <Uri>[];
+        final mockClient = MockClient((request) async {
+          capturedRequests.add(request.url);
+          if (request.url.path == '/geography/regions') {
+            return _envelopeResponse(<String, dynamic>{
+              'lang': request.url.queryParameters['lang'] ?? 'tr',
+              'continents_filter': <String>['EUROPE', 'ASIA'],
+              'regions': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'western_europe',
+                  'uuid': 'reg-west-eu',
+                  'code': 'western_europe',
+                  'continent_code': 'EUROPE',
+                  'continent_name': 'Avrupa',
+                  'name': 'Batı Avrupa',
+                  'default_name': 'Batı Avrupa',
+                  'name_translations': <String, String>{
+                    'tr': 'Batı Avrupa',
+                    'en': 'Western Europe',
+                  },
+                  'image_url': 'https://cdn.beenhere.dev/geo/west-eu.jpg',
+                  'country_codes': <String>['FR', 'DE'],
+                  'country_names': <String>['Fransa', 'Almanya'],
+                  'places_count': 42,
+                  'routes_count': 7,
+                },
+                <String, dynamic>{
+                  'id': 'east_asia',
+                  'uuid': 'reg-east-asia',
+                  'code': 'east_asia',
+                  'continent_code': 'ASIA',
+                  'continent_name': 'Asya',
+                  'name': 'Doğu Asya',
+                  'default_name': 'Doğu Asya',
+                  'name_translations': <String, String>{
+                    'tr': 'Doğu Asya',
+                    'en': 'East Asia',
+                  },
+                  'image_url': 'https://cdn.beenhere.dev/geo/east-asia.jpg',
+                  'country_codes': <String>['JP', 'KR'],
+                  'country_names': <String>['Japonya', 'Güney Kore'],
+                  'places_count': 31,
+                  'routes_count': 5,
+                },
+              ],
+              'grouped': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'continent_code': 'EUROPE',
+                  'continent_name': 'Avrupa',
+                  'regions': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'id': 'western_europe',
+                      'uuid': 'reg-west-eu',
+                      'code': 'western_europe',
+                      'continent_code': 'EUROPE',
+                      'continent_name': 'Avrupa',
+                      'name': 'Batı Avrupa',
+                      'default_name': 'Batı Avrupa',
+                      'name_translations': <String, String>{
+                        'tr': 'Batı Avrupa',
+                        'en': 'Western Europe',
+                      },
+                      'image_url': 'https://cdn.beenhere.dev/geo/west-eu.jpg',
+                      'country_codes': <String>['FR', 'DE'],
+                      'country_names': <String>['Fransa', 'Almanya'],
+                      'places_count': 42,
+                      'routes_count': 7,
+                    },
+                  ],
+                },
+                <String, dynamic>{
+                  'continent_code': 'ASIA',
+                  'continent_name': 'Asya',
+                  'regions': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'id': 'east_asia',
+                      'uuid': 'reg-east-asia',
+                      'code': 'east_asia',
+                      'continent_code': 'ASIA',
+                      'continent_name': 'Asya',
+                      'name': 'Doğu Asya',
+                      'default_name': 'Doğu Asya',
+                      'name_translations': <String, String>{
+                        'tr': 'Doğu Asya',
+                        'en': 'East Asia',
+                      },
+                      'image_url': 'https://cdn.beenhere.dev/geo/east-asia.jpg',
+                      'country_codes': <String>['JP', 'KR'],
+                      'country_names': <String>['Japonya', 'Güney Kore'],
+                      'places_count': 31,
+                      'routes_count': 5,
+                    },
+                  ],
+                },
+              ],
+              'total': 8,
+            });
+          }
+          return http.Response('Not Found', 404);
+        });
+
+        final apiClient = BeenHereApiClient(
+          baseUrl: 'http://localhost:3000',
+          client: mockClient,
+        );
+        final apiService = GeographyApiService(apiClient: apiClient);
+        final store = GeographyStore(apiService: apiService);
+
+        final response = await apiService.fetchRegions(
+          continents: <String>[' EUROPE ', '', '   ', 'asia', 'EUROPE'],
+          lang: 'tr',
+          query: '  Avrupa  ',
+        );
+
+        expect(capturedRequests.last.path, '/geography/regions');
+        expect(capturedRequests.last.queryParameters, <String, String>{
+          'continents': 'EUROPE,ASIA',
+          'lang': 'tr',
+          'q': 'Avrupa',
+        });
+
+        expect(response.lang, 'tr');
+        expect(response.continentsFilter, <String>['EUROPE', 'ASIA']);
+        expect(response.total, 8);
+        expect(response.regions.length, 2);
+        expect(response.regions.first.code, 'western_europe');
+        expect(response.regions.first.continentName, 'Avrupa');
+        expect(response.regions.last.continentName, 'Asya');
+        expect(response.grouped.length, 2);
+        expect(response.grouped.first.continentCode, 'EUROPE');
+        expect(response.grouped.first.continentName, 'Avrupa');
+        expect(response.grouped.first.continentFilter, ContinentFilter.europe);
+        expect(response.grouped.first.regions.single.id, 'western_europe');
+
+        // Boş/whitespace continents ve query parametreleri URL'ye eklenmemeli
+        await store.fetchRegionsRemote(
+          continents: <String>['', '   '],
+          query: '   ',
+        );
+        expect(capturedRequests.last.queryParameters, <String, String>{
+          'lang': 'tr',
+        });
+
+        apiClient.close();
+      },
+    );
+
+    test(
+      'fetchCountries ve fetchCountriesRemote query parametreleri ile region_ids, region_names, cities ve grouped alanlarını ayrıştırır',
+      () async {
+        final capturedRequests = <Uri>[];
+        final mockClient = MockClient((request) async {
+          capturedRequests.add(request.url);
+          if (request.url.path == '/geography/countries') {
+            final includeCities =
+                request.url.queryParameters['include_cities'] == 'true';
+            return _envelopeResponse(<String, dynamic>{
+              'lang': request.url.queryParameters['lang'] ?? 'tr',
+              'countries': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'country-fr',
+                  'code': 'FR',
+                  'continent_code': 'EUROPE',
+                  'name': 'Fransa',
+                  'default_name': 'Fransa',
+                  'name_translations': <String, String>{
+                    'tr': 'Fransa',
+                    'en': 'France',
+                  },
+                  'aliases': <String>['France'],
+                  'flag_emoji': '🇫🇷',
+                  'image_url': 'https://cdn.beenhere.dev/geo/fr.jpg',
+                  'places_count': 24,
+                  'routes_count': 6,
+                  'region_ids': <String>['western_europe'],
+                  'region_names': <String>['Batı Avrupa'],
+                  if (includeCities)
+                    'cities': <Map<String, dynamic>>[
+                      <String, dynamic>{
+                        'id': 'city-paris',
+                        'slug': 'fr:paris',
+                        'country_code': 'FR',
+                        'name': 'Paris',
+                        'localized_name': 'Paris',
+                        'default_name': 'Paris',
+                        'name_translations': <String, String>{
+                          'tr': 'Paris',
+                          'en': 'Paris',
+                        },
+                        'image_url': 'https://cdn.beenhere.dev/geo/paris.jpg',
+                        'is_popular': true,
+                        'places_count': 18,
+                        'routes_count': 4,
+                      },
+                      <String, dynamic>{
+                        'id': 'city-lyon',
+                        'slug': 'fr:lyon',
+                        'country_code': 'FR',
+                        'localized_name': 'Lyon',
+                        'default_name': 'Lyon',
+                        'name_translations': <String, String>{
+                          'tr': 'Lyon',
+                          'en': 'Lyon',
+                        },
+                        'image_url': '',
+                        'is_popular': false,
+                        'places_count': 6,
+                        'routes_count': 2,
+                      },
+                    ],
+                },
+              ],
+              'grouped': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'region_id': 'reg-west-eu',
+                  'region_code': 'western_europe',
+                  'region_name': 'Batı Avrupa',
+                  'continent_code': 'EUROPE',
+                  'continent_name': 'Avrupa',
+                  'countries': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'id': 'country-fr',
+                      'code': 'FR',
+                      'continent_code': 'EUROPE',
+                      'name': 'Fransa',
+                      'default_name': 'Fransa',
+                      'name_translations': <String, String>{
+                        'tr': 'Fransa',
+                        'en': 'France',
+                      },
+                      'aliases': <String>['France'],
+                      'flag_emoji': '🇫🇷',
+                      'image_url': 'https://cdn.beenhere.dev/geo/fr.jpg',
+                      'places_count': 24,
+                      'routes_count': 6,
+                      'region_ids': <String>['western_europe'],
+                      'region_names': <String>['Batı Avrupa'],
+                      if (includeCities)
+                        'cities': <Map<String, dynamic>>[
+                          <String, dynamic>{
+                            'id': 'city-paris',
+                            'slug': 'fr:paris',
+                            'country_code': 'FR',
+                            'name': 'Paris',
+                            'localized_name': 'Paris',
+                            'default_name': 'Paris',
+                            'name_translations': <String, String>{
+                              'tr': 'Paris',
+                              'en': 'Paris',
+                            },
+                            'image_url':
+                                'https://cdn.beenhere.dev/geo/paris.jpg',
+                            'is_popular': true,
+                            'places_count': 18,
+                            'routes_count': 4,
+                          },
+                        ],
+                    },
+                  ],
+                },
+              ],
+              'total': 12,
+            });
+          }
+          return http.Response('Not Found', 404);
+        });
+
+        final apiClient = BeenHereApiClient(
+          baseUrl: 'http://localhost:3000',
+          client: mockClient,
+        );
+        final apiService = GeographyApiService(apiClient: apiClient);
+        final store = GeographyStore(apiService: apiService);
+
+        final response = await apiService.fetchCountries(
+          continents: <String>['EUROPE', ' '],
+          regions: <String>[' western_europe ', '', 'east_asia'],
+          includeCities: true,
+          query: 'Paris',
+          lang: 'tr',
+        );
+
+        expect(capturedRequests.last.path, '/geography/countries');
+        expect(capturedRequests.last.queryParameters, <String, String>{
+          'continents': 'EUROPE',
+          'regions': 'western_europe,east_asia',
+          'include_cities': 'true',
+          'q': 'Paris',
+          'lang': 'tr',
+        });
+
+        expect(response.lang, 'tr');
+        expect(response.total, 12);
+        expect(response.countries.length, 1);
+
+        final france = response.countries.single;
+        expect(france.code, 'FR');
+        expect(france.regionIds, <String>['western_europe']);
+        expect(france.regionNames, <String>['Batı Avrupa']);
+        expect(france.cities.length, 2);
+        expect(france.cities.first.name, 'Paris');
+        expect(france.cities.first.isPopular, isTrue);
+        // name alanı yokken localized_name fallback olarak ayrıştırılmalı
+        expect(france.cities.last.name, 'Lyon');
+
+        expect(response.grouped.length, 1);
+        final group = response.grouped.single;
+        expect(group.regionId, 'reg-west-eu');
+        expect(group.regionCode, 'western_europe');
+        expect(group.regionName, 'Batı Avrupa');
+        expect(group.continentCode, 'EUROPE');
+        expect(group.continentName, 'Avrupa');
+        expect(group.continentFilter, ContinentFilter.europe);
+        expect(group.countries.single.code, 'FR');
+        expect(group.countries.single.cities.single.slug, 'fr:paris');
+
+        // includeCities: false + store delegasyonu testi
+        final withoutCities = await store.fetchCountriesRemote(
+          continents: <String>['EUROPE'],
+          regions: <String>['western_europe'],
+          includeCities: false,
+        );
+        expect(capturedRequests.last.queryParameters['include_cities'], 'false');
+        expect(withoutCities.countries.single.cities, isEmpty);
+
+        apiClient.close();
+      },
+    );
+
+    test(
+      'fetchCities ve fetchCitiesRemote country_codes/regions/continents/q parametrelerini ve zengin şehir alanlarını doğrular',
+      () async {
+        final capturedRequests = <Uri>[];
+        final mockClient = MockClient((request) async {
+          capturedRequests.add(request.url);
+          if (request.url.path == '/geography/cities') {
+            return _envelopeResponse(<String, dynamic>{
+              'lang': request.url.queryParameters['lang'] ?? 'tr',
+              'cities': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'city-izmir',
+                  'slug': 'tr:izmir',
+                  'country_code': 'TR',
+                  'name': 'İzmir',
+                  'localized_name': 'İzmir',
+                  'default_name': 'İzmir',
+                  'name_translations': <String, String>{
+                    'tr': 'İzmir',
+                    'en': 'Izmir',
+                  },
+                  'image_url': 'https://cdn.beenhere.dev/geo/izmir.jpg',
+                  'is_popular': true,
+                  'places_count': 19,
+                  'routes_count': 4,
+                  'country_name': 'Türkiye',
+                  'flag_emoji': '🇹🇷',
+                  'continent_code': 'EUROPE',
+                },
+                <String, dynamic>{
+                  'id': 'city-barcelona',
+                  'slug': 'es:barcelona',
+                  'country_code': 'ES',
+                  'name': 'Barselona',
+                  'localized_name': 'Barselona',
+                  'default_name': 'Barcelona',
+                  'name_translations': <String, String>{
+                    'tr': 'Barselona',
+                    'en': 'Barcelona',
+                  },
+                  'image_url': 'https://cdn.beenhere.dev/geo/bcn.jpg',
+                  'is_popular': true,
+                  'places_count': 28,
+                  'routes_count': 7,
+                  'country_name': 'İspanya',
+                  'flag_emoji': '🇪🇸',
+                  'continent_code': 'EUROPE',
+                },
+              ],
+              'total': 15,
+            });
+          }
+          return http.Response('Not Found', 404);
+        });
+
+        final apiClient = BeenHereApiClient(
+          baseUrl: 'http://localhost:3000',
+          client: mockClient,
+        );
+        final apiService = GeographyApiService(apiClient: apiClient);
+        final store = GeographyStore(apiService: apiService);
+
+        final response = await store.fetchCitiesRemote(
+          countryCodes: <String>[' tr ', '', 'es', 'TR'],
+          regions: <String>['balkans', '  ', 'western_europe'],
+          continents: <String>['europe', ''],
+          query: '  İzmir ',
+        );
+
+        expect(capturedRequests.last.path, '/geography/cities');
+        expect(capturedRequests.last.queryParameters, <String, String>{
+          'country_codes': 'TR,ES',
+          'regions': 'balkans,western_europe',
+          'continents': 'EUROPE',
+          'q': 'İzmir',
+          'lang': 'tr',
+        });
+
+        expect(response.lang, 'tr');
+        expect(response.total, 15);
+        expect(response.cities.length, 2);
+
+        final izmir = response.cities.first;
+        expect(izmir.slug, 'tr:izmir');
+        expect(izmir.countryCode, 'TR');
+        expect(izmir.countryName, 'Türkiye');
+        expect(izmir.flagEmoji, '🇹🇷');
+        expect(izmir.continentCode, 'EUROPE');
+        expect(izmir.continentFilter, ContinentFilter.europe);
+        expect(izmir.localizedName('tr'), 'İzmir');
+        expect(izmir.localizedName('en'), 'Izmir');
+
+        final barcelona = response.cities.last;
+        expect(barcelona.countryCode, 'ES');
+        expect(barcelona.countryName, 'İspanya');
+        expect(barcelona.flagEmoji, '🇪🇸');
+
+        // Geriye dönük uyumluluk: opsiyonel alanlar verilmeden oluşturulan düğümler boş varsayılanları korumalı
+        const legacyCity = GeographyCityNode(
+          id: 'c-1',
+          slug: 'tr:ankara',
+          countryCode: 'TR',
+          name: 'Ankara',
+          defaultName: 'Ankara',
+          nameTranslations: <String, String>{},
+          imageUrl: '',
+          isPopular: false,
+          placesCount: 0,
+          routesCount: 0,
+        );
+        expect(legacyCity.countryName, '');
+        expect(legacyCity.flagEmoji, '');
+        expect(legacyCity.continentCode, '');
+
+        const legacyRegion = GeographyRegionNode(
+          id: 'balkans',
+          uuid: 'u-1',
+          code: 'balkans',
+          continentCode: 'EUROPE',
+          name: 'Balkanlar',
+          defaultName: 'Balkanlar',
+          nameTranslations: <String, String>{},
+          imageUrl: '',
+          countryCodes: <String>['TR'],
+          countryNames: <String>['Türkiye'],
+          placesCount: 0,
+          routesCount: 0,
+        );
+        expect(legacyRegion.continentName, '');
+
+        const legacyCountry = GeographyCountryNode(
+          id: 'country-tr',
+          code: 'TR',
+          continentCode: 'EUROPE',
+          name: 'Türkiye',
+          defaultName: 'Türkiye',
+          nameTranslations: <String, String>{},
+          aliases: <String>[],
+          flagEmoji: '🇹🇷',
+          imageUrl: '',
+          placesCount: 0,
+          routesCount: 0,
+          cities: <GeographyCityNode>[],
+        );
+        expect(legacyCountry.regionIds, isEmpty);
+        expect(legacyCountry.regionNames, isEmpty);
+
+        apiClient.close();
+      },
+    );
+  });
 }

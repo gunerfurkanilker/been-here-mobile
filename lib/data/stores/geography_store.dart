@@ -906,4 +906,63 @@ class GeographyStore extends ChangeNotifier {
     }
     return continentDisplayName(continent);
   }
+
+  // --- Çoklu Seçimli Kademeli Konum Filtresi Uzak Yardımcıları ---
+
+  String _resolveEffectiveLang(String? lang) {
+    final trimmed = lang?.trim() ?? '';
+    return _normalizeLang(trimmed.isNotEmpty ? trimmed : _lang);
+  }
+
+  /// Çoklu seçimli konum filtresi için `GET /geography/continents` uç noktasını çağırır.
+  Future<GeographyContinentsResponse> fetchContinentsRemote({String? lang}) {
+    return apiService.fetchContinents(lang: _resolveEffectiveLang(lang));
+  }
+
+  /// Çoklu seçimli konum filtresi için `GET /geography/regions` uç noktasını çağırır.
+  Future<GeographyRegionsResponse> fetchRegionsRemote({
+    List<String>? continents,
+    String? query,
+    String? lang,
+  }) {
+    return apiService.fetchRegions(
+      continents: continents,
+      query: query,
+      lang: _resolveEffectiveLang(lang),
+    );
+  }
+
+  /// Çoklu seçimli konum filtresi için `GET /geography/countries` uç noktasını çağırır.
+  Future<GeographyCountriesResponse> fetchCountriesRemote({
+    List<String>? continents,
+    List<String>? regions,
+    String? query,
+    bool includeCities = true,
+    String? lang,
+  }) {
+    return apiService.fetchCountries(
+      continents: continents,
+      regions: regions,
+      query: query,
+      includeCities: includeCities,
+      lang: _resolveEffectiveLang(lang),
+    );
+  }
+
+  /// Çoklu seçimli konum filtresi için `GET /geography/cities` uç noktasını çağırır.
+  Future<GeographyCitiesResponse> fetchCitiesRemote({
+    List<String>? countryCodes,
+    List<String>? regions,
+    List<String>? continents,
+    String? query,
+    String? lang,
+  }) {
+    return apiService.fetchCities(
+      countryCodes: countryCodes,
+      regions: regions,
+      continents: continents,
+      query: query,
+      lang: _resolveEffectiveLang(lang),
+    );
+  }
 }

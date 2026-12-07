@@ -13,11 +13,22 @@ class NavigationShellViewModel extends ChangeNotifier {
   bool _isLiveGeofenceActive = false;
   bool _isPremiumUser = true;
   double _compassHeadingDegrees = 18.0;
+  String _routeBuilderHeaderTitle = 'Mekanlar';
 
   BeenHereNavTab get currentTab => _currentTab;
   bool get isLiveGeofenceActive => _isLiveGeofenceActive;
   bool get isPremiumUser => _isPremiumUser;
   double get compassHeadingDegrees => _compassHeadingDegrees;
+  String get routeBuilderHeaderTitle => _routeBuilderHeaderTitle;
+
+  void updateRouteBuilderHeaderTitle(String title) {
+    final normalized = title.trim();
+    if (normalized.isEmpty || normalized == _routeBuilderHeaderTitle) {
+      return;
+    }
+    _routeBuilderHeaderTitle = normalized;
+    notifyListeners();
+  }
 
   void selectTab(BeenHereNavTab tab) {
     if (_currentTab == tab && tab != BeenHereNavTab.compassRouteBuilder) {

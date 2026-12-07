@@ -105,6 +105,132 @@ class GeographyApiService {
         .toList(growable: false);
   }
 
+  /// `GET /geography/continents`
+  ///
+  /// Tüm aktif kıtaları bölge ve ülke sayılarıyla yerelleştirilmiş olarak döndürür.
+  Future<GeographyContinentsResponse> fetchContinents({
+    String lang = 'tr',
+  }) async {
+    final trimmedLang = lang.trim();
+    final queryParameters = <String, dynamic>{
+      if (trimmedLang.isNotEmpty) 'lang': trimmedLang,
+    };
+
+    final payload = await apiClient.get(
+      '/geography/continents',
+      queryParameters: queryParameters,
+    );
+    return GeographyContinentsResponse.fromJson(
+      _requireMap(payload, '/geography/continents'),
+    );
+  }
+
+  /// `GET /geography/regions`
+  ///
+  /// Çoklu kıta filtresi veya arama sorgusuna göre alt bölgeleri kıta bazında
+  /// gruplu döndürür.
+  Future<GeographyRegionsResponse> fetchRegions({
+    List<String>? continents,
+    String lang = 'tr',
+    String? query,
+  }) async {
+    final cleanedContinents = _joinCsv(continents, uppercase: true);
+    final trimmedLang = lang.trim();
+    final trimmedQuery = query?.trim();
+
+    final queryParameters = <String, dynamic>{
+      'continents': ?cleanedContinents,
+      if (trimmedLang.isNotEmpty) 'lang': trimmedLang,
+      if (trimmedQuery != null && trimmedQuery.isNotEmpty) 'q': trimmedQuery,
+    };
+
+    final payload = await apiClient.get(
+      '/geography/regions',
+      queryParameters: queryParameters,
+    );
+    return GeographyRegionsResponse.fromJson(
+      _requireMap(payload, '/geography/regions'),
+    );
+  }
+
+  /// `GET /geography/countries`
+  ///
+  /// Çoklu kıta, çoklu bölge, arama sorgusu ve opsiyonel şehir dahil etme
+  /// seçeneğiyle ülke listesini (düz ve bölge bazında gruplu) döndürür.
+  Future<GeographyCountriesResponse> fetchCountries({
+    List<String>? continents,
+    List<String>? regions,
+    String? query,
+    bool includeCities = true,
+    String lang = 'tr',
+  }) async {
+    final cleanedContinents = _joinCsv(continents, uppercase: true);
+    final cleanedRegions = _joinCsv(regions);
+    final trimmedQuery = query?.trim();
+    final trimmedLang = lang.trim();
+
+    final queryParameters = <String, dynamic>{
+      'continents': ?cleanedContinents,
+      'regions': ?cleanedRegions,
+      'include_cities': includeCities ? 'true' : 'false',
+      if (trimmedQuery != null && trimmedQuery.isNotEmpty) 'q': trimmedQuery,
+      if (trimmedLang.isNotEmpty) 'lang': trimmedLang,
+    };
+
+    final payload = await apiClient.get(
+      '/geography/countries',
+      queryParameters: queryParameters,
+    );
+    return GeographyCountriesResponse.fromJson(
+      _requireMap(payload, '/geography/countries'),
+    );
+  }
+
+  /// `GET /geography/cities`
+  ///
+  /// Çoklu ülke kodu, çoklu bölge, çoklu kıta veya arama sorgusuna göre
+  /// şehir listesini döndürür.
+  Future<GeographyCitiesResponse> fetchCities({
+    List<String>? countryCodes,
+    List<String>? regions,
+    List<String>? continents,
+    String? query,
+    String lang = 'tr',
+  }) async {
+    final cleanedCountryCodes = _joinCsv(countryCodes, uppercase: true);
+    final cleanedRegions = _joinCsv(regions);
+    final cleanedContinents = _joinCsv(continents, uppercase: true);
+    final trimmedQuery = query?.trim();
+    final trimmedLang = lang.trim();
+
+    final queryParameters = <String, dynamic>{
+      'country_codes': ?cleanedCountryCodes,
+      'regions': ?cleanedRegions,
+      'continents': ?cleanedContinents,
+      if (trimmedQuery != null && trimmedQuery.isNotEmpty) 'q': trimmedQuery,
+      if (trimmedLang.isNotEmpty) 'lang': trimmedLang,
+    };
+
+    final payload = await apiClient.get(
+      '/geography/cities',
+      queryParameters: queryParameters,
+    );
+    return GeographyCitiesResponse.fromJson(
+      _requireMap(payload, '/geography/cities'),
+    );
+  }
+
+  String? _joinCsv(List<String>? values, {bool uppercase = false}) {
+    if (values == null || values.isEmpty) return null;
+    final cleaned = values
+        .map((item) => uppercase ? item.trim().toUpperCase() : item.trim())
+        .where((item) => item.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+    if (cleaned.isEmpty) return null;
+    return cleaned.join(',');
+  }
+
   Map<String, dynamic> _requireMap(dynamic payload, String path) {
     if (payload is Map<String, dynamic>) {
       return payload;

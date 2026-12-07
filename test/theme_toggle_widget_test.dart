@@ -1,8 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:been_here_mobile/data/services/been_here_api_client.dart';
+import 'package:been_here_mobile/data/services/media_api_service.dart';
 import 'package:been_here_mobile/main.dart';
 import 'package:been_here_mobile/ui/core/theme/been_here_theme.dart';
+import 'package:been_here_mobile/ui/core/view_models/navigation_shell_view_model.dart';
+import 'package:been_here_mobile/ui/core/widgets/been_here_shell_scaffold.dart';
 import 'package:been_here_mobile/ui/core/widgets/glowing_live_tracker_button.dart';
+import 'package:been_here_mobile/ui/features/route_builder/view_models/route_builder_view_model.dart';
+import 'package:been_here_mobile/ui/features/route_builder/views/route_builder_screen.dart';
 
 void main() {
   setUp(() {
@@ -133,6 +141,205 @@ void main() {
       expect(controller.isDark, isTrue);
       expect(find.byTooltip('Aydınlık Temaya Geç'), findsOneWidget);
       expect(find.byKey(const ValueKey('sun_icon')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Topbar: Rota Oluşturma sekmesinde başlık Mekanlar -> Planlama -> Gereksinimler olarak dinamik güncellenir',
+    (WidgetTester tester) async {
+      final viewModel = NavigationShellViewModel();
+      var notifyCount = 0;
+      viewModel.addListener(() => notifyCount += 1);
+
+      expect(viewModel.routeBuilderHeaderTitle, 'Mekanlar');
+
+      // Boş veya aynı değer bildirim tetiklememeli
+      viewModel.updateRouteBuilderHeaderTitle('   ');
+      viewModel.updateRouteBuilderHeaderTitle('Mekanlar');
+      expect(notifyCount, 0);
+
+      viewModel.selectTab(BeenHereNavTab.compassRouteBuilder);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BeenHereTheme.lightTheme,
+          darkTheme: BeenHereTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: BeenHereShellScaffold(
+            viewModel: viewModel,
+            tabBodies: const <BeenHereNavTab, Widget>{
+              BeenHereNavTab.home: Center(child: Text('Home Body')),
+              BeenHereNavTab.compassRouteBuilder: Center(
+                child: Text('Builder Body'),
+              ),
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      // Varsayılan 1. aşama başlığı: Mekanlar
+      expect(find.text('Mekanlar'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('compassRouteBuilder:Mekanlar')),
+        findsOneWidget,
+      );
+
+      // 2. aşama: Planlama
+      viewModel.updateRouteBuilderHeaderTitle('Planlama');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(viewModel.routeBuilderHeaderTitle, 'Planlama');
+      expect(find.text('Planlama'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('compassRouteBuilder:Planlama')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('compassRouteBuilder:Mekanlar')),
+        findsNothing,
+      );
+
+      // 3. aşama: Gereksinimler
+      viewModel.updateRouteBuilderHeaderTitle('Gereksinimler');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(viewModel.routeBuilderHeaderTitle, 'Gereksinimler');
+      expect(find.text('Gereksinimler'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('compassRouteBuilder:Gereksinimler')),
+        findsOneWidget,
+      );
+
+      // Başka sekmeye geçip dönüldüğünde dinamik başlık korunmalı
+      viewModel.selectTab(BeenHereNavTab.home);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Rotalar'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('home:Rotalar')),
+        findsOneWidget,
+      );
+
+      viewModel.selectTab(BeenHereNavTab.compassRouteBuilder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Gereksinimler'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('compassRouteBuilder:Gereksinimler')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'BeenHereApp: RouteBuilderViewModel aşama geçişleri AppBar başlığını canlı senkronlar (Mekanlar -> Planlama -> Gereksinimler -> Planlama -> Mekanlar)',
+    (WidgetTester tester) async {
+      final mockApiClient = BeenHereApiClient(
+        baseUrl: 'http://localhost:3000',
+        client: MockClient((_) async => http.Response('{}', 200)),
+      );
+      final mediaApiService = MediaApiService(apiClient: mockApiClient);
+
+      await tester.pumpWidget(
+        BeenHereApp(
+          mediaApiService: mediaApiService,
+          enablePlacesRemoteBackend: false,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Rota Oluşturma sekmesine geç
+      await tester.tap(find.byTooltip('Rota Oluştur'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final routeBuilderScreen = tester.widget<RouteBuilderScreen>(
+        find.byType(RouteBuilderScreen),
+      );
+      final builderViewModel = routeBuilderScreen.viewModel;
+
+      // 1. Aşama: swipeDeck -> 'Mekanlar'
+      expect(builderViewModel.creationStage, RouteCreationStage.swipeDeck);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byKey(
+            const ValueKey<String>('compassRouteBuilder:Mekanlar'),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // 2. Aşama: dayPlanning -> 'Planlama'
+      builderViewModel.openDayPlanningStage();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(builderViewModel.creationStage, RouteCreationStage.dayPlanning);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byKey(
+            const ValueKey<String>('compassRouteBuilder:Planlama'),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // 3. Aşama: requirements -> 'Gereksinimler'
+      builderViewModel.openRequirementsStage();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(builderViewModel.creationStage, RouteCreationStage.requirements);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byKey(
+            const ValueKey<String>('compassRouteBuilder:Gereksinimler'),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // Geri: dayPlanning -> 'Planlama'
+      builderViewModel.returnToDayPlanningFromRequirements();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(builderViewModel.creationStage, RouteCreationStage.dayPlanning);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byKey(
+            const ValueKey<String>('compassRouteBuilder:Planlama'),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // Geri: swipeDeck -> 'Mekanlar'
+      builderViewModel.backFromDayPlanningToSwipeDeck();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(builderViewModel.creationStage, RouteCreationStage.swipeDeck);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byKey(
+            const ValueKey<String>('compassRouteBuilder:Mekanlar'),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // Widget ağacı kapanırken dispose listener temizliğini doğrula
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     },
   );
 }

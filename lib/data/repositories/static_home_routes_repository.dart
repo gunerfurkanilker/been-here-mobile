@@ -1303,6 +1303,8 @@ class StaticHomeRoutesRepository {
     required List<RouteFeedFilterPill> activePills,
     double? minBudgetTl,
     double? maxBudgetTl,
+    double? minBudgetUsd,
+    double? maxBudgetUsd,
   }) {
     final enabledPills = activePills.where((p) => p.isEnabled).toList();
     final locationPills = enabledPills
@@ -1327,10 +1329,21 @@ class StaticHomeRoutesRepository {
         if (!matchesAllKeywords) return false;
       }
 
-      if (minBudgetTl != null && route.estimatedBudgetLocal < minBudgetTl) {
+      if (minBudgetUsd != null) {
+        if (route.estimatedBudgetUsd < minBudgetUsd) {
+          return false;
+        }
+      } else if (minBudgetTl != null &&
+          route.estimatedBudgetLocal < minBudgetTl) {
         return false;
       }
-      if (maxBudgetTl != null && route.estimatedBudgetLocal > maxBudgetTl) {
+
+      if (maxBudgetUsd != null) {
+        if (route.estimatedBudgetUsd > maxBudgetUsd) {
+          return false;
+        }
+      } else if (maxBudgetTl != null &&
+          route.estimatedBudgetLocal > maxBudgetTl) {
         return false;
       }
 

@@ -302,6 +302,61 @@ void main() {
       );
     });
 
+    test('PUT istegi JSON body, query parametreleri ve TransformInterceptor zarfi ile calisir', () async {
+      late http.Request capturedRequest;
+
+      final mockClient = MockClient((http.Request request) async {
+        capturedRequest = request;
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode(<String, dynamic>{
+              'success': true,
+              'data': <String, dynamic>{
+                'id': 'r-1',
+                'title': 'Güncellenmiş Rota',
+              },
+              'timestamp': '2026-11-30T16:00:00.000Z',
+            }),
+          ),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        );
+      });
+
+      final client = BeenHereApiClient(
+        baseUrl: 'http://localhost:3000',
+        client: mockClient,
+        authToken: 'dev:user-1',
+      );
+
+      final result = await client.put(
+        '/routes/r-1',
+        body: <String, dynamic>{'title': 'Güncellenmiş Rota'},
+        queryParameters: <String, dynamic>{'draft': true},
+        headers: <String, String>{'X-Test-Header': 'put-check'},
+      );
+
+      expect(capturedRequest.method, 'PUT');
+      expect(
+        capturedRequest.url.toString(),
+        'http://localhost:3000/routes/r-1?draft=true',
+      );
+      expect(capturedRequest.headers['Authorization'], 'Bearer dev:user-1');
+      expect(
+        capturedRequest.headers['Content-Type'],
+        'application/json; charset=UTF-8',
+      );
+      expect(capturedRequest.headers['X-Test-Header'], 'put-check');
+      expect(
+        jsonDecode(capturedRequest.body),
+        <String, dynamic>{'title': 'Güncellenmiş Rota'},
+      );
+      expect(result, <String, dynamic>{
+        'id': 'r-1',
+        'title': 'Güncellenmiş Rota',
+      });
+    });
+
     test('buyuk JSON yanitlari isolate uzerinden basariyla ayristirir', () async {
       final largeList = List<Map<String, dynamic>>.generate(
         400,

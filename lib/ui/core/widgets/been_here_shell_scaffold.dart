@@ -220,7 +220,7 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
       case BeenHereNavTab.leaderboards:
         return 'Gezgin Ligleri';
       case BeenHereNavTab.compassRouteBuilder:
-        return 'Rota Oluştur';
+        return widget.viewModel.routeBuilderHeaderTitle;
       case BeenHereNavTab.placeSearch:
         return 'Mekanlar';
       case BeenHereNavTab.profile:
@@ -252,6 +252,7 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
       listenable: widget.viewModel,
       builder: (context, _) {
         final activeTab = widget.viewModel.currentTab;
+        final title = _titleForTab(activeTab);
         final rawTopPadding = MediaQuery.paddingOf(context).top;
         final totalToolbarHeight = kToolbarHeight + rawTopPadding;
         final effectiveToolbarHeight =
@@ -296,8 +297,8 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 180),
                     child: Text(
-                      _titleForTab(activeTab),
-                      key: ValueKey<BeenHereNavTab>(activeTab),
+                      title,
+                      key: ValueKey<String>('${activeTab.name}:$title'),
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 20,

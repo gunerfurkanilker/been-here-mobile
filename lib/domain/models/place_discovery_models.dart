@@ -1035,3 +1035,127 @@ class PlaceListDetailResponse {
     );
   }
 }
+
+/// `GET /places/:id/ai-overview` yanıtındaki madde başlığı ve açıklaması
+class PlaceAiOverviewBullet {
+  const PlaceAiOverviewBullet({
+    required this.title,
+    required this.text,
+  });
+
+  final String title;
+  final String text;
+
+  factory PlaceAiOverviewBullet.fromJson(Map<String, dynamic> json) {
+    return PlaceAiOverviewBullet(
+      title: json['title']?.toString().trim() ?? '',
+      text: json['text']?.toString().trim() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'title': title,
+      'text': text,
+    };
+  }
+}
+
+/// `GET /places/:id/ai-overview` yanıtındaki referans kaynak bağlantısı
+class PlaceAiOverviewSource {
+  const PlaceAiOverviewSource({
+    required this.title,
+    required this.url,
+  });
+
+  final String title;
+  final String url;
+
+  factory PlaceAiOverviewSource.fromJson(Map<String, dynamic> json) {
+    return PlaceAiOverviewSource(
+      title: json['title']?.toString().trim() ?? '',
+      url: json['url']?.toString().trim() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'title': title,
+      'url': url,
+    };
+  }
+}
+
+/// `GET /places/:id/ai-overview` yanıt modeli (✨ AI Bakışı)
+class PlaceAiOverview {
+  const PlaceAiOverview({
+    required this.placeId,
+    required this.lang,
+    required this.available,
+    this.cached = false,
+    this.model,
+    this.summary = '',
+    this.sectionTitle = '',
+    this.bullets = const <PlaceAiOverviewBullet>[],
+    this.sources = const <PlaceAiOverviewSource>[],
+    this.generatedAt,
+    this.reason,
+  });
+
+  final String placeId;
+  final String lang;
+  final bool available;
+  final bool cached;
+  final String? model;
+  final String summary;
+  final String sectionTitle;
+  final List<PlaceAiOverviewBullet> bullets;
+  final List<PlaceAiOverviewSource> sources;
+  final DateTime? generatedAt;
+  final String? reason;
+
+  bool get hasContent =>
+      available && (summary.isNotEmpty || bullets.isNotEmpty);
+
+  factory PlaceAiOverview.fromJson(Map<String, dynamic> json) {
+    final rawLang = json['lang']?.toString().trim();
+    final rawModel = json['model']?.toString().trim();
+    final rawReason = json['reason']?.toString().trim();
+
+    final rawBullets = json['bullets'];
+    final bullets = rawBullets is List
+        ? rawBullets
+            .whereType<Map<String, dynamic>>()
+            .map(PlaceAiOverviewBullet.fromJson)
+            .where(
+              (bullet) => bullet.title.isNotEmpty || bullet.text.isNotEmpty,
+            )
+            .toList(growable: false)
+        : const <PlaceAiOverviewBullet>[];
+
+    final rawSources = json['sources'];
+    final sources = rawSources is List
+        ? rawSources
+            .whereType<Map<String, dynamic>>()
+            .map(PlaceAiOverviewSource.fromJson)
+            .where(
+              (source) => source.title.isNotEmpty || source.url.isNotEmpty,
+            )
+            .toList(growable: false)
+        : const <PlaceAiOverviewSource>[];
+
+    return PlaceAiOverview(
+      placeId: json['place_id']?.toString().trim() ?? '',
+      lang: (rawLang != null && rawLang.isNotEmpty) ? rawLang : 'tr',
+      available: parseJsonBool(json['available']),
+      cached: parseJsonBool(json['cached']),
+      model: (rawModel != null && rawModel.isNotEmpty) ? rawModel : null,
+      summary: json['summary']?.toString().trim() ?? '',
+      sectionTitle: json['section_title']?.toString().trim() ?? '',
+      bullets: bullets,
+      sources: sources,
+      generatedAt: parseJsonDateTime(json['generated_at']),
+      reason: (rawReason != null && rawReason.isNotEmpty) ? rawReason : null,
+    );
+  }
+}

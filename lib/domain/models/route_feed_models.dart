@@ -95,6 +95,66 @@ class RouteQuestionItem {
     this.answerText,
   });
 
+  /// Backend `RouteQuestion` JSON yanıtından okunabilir Q&A öğesi üretir.
+  factory RouteQuestionItem.fromJson(
+    Map<String, dynamic> json, {
+    DateTime? now,
+  }) {
+    final rawAskerUsername = json['asker_username']?.toString().trim() ?? '';
+    final rawAskerDisplayName =
+        json['asker_display_name']?.toString().trim() ?? '';
+    final resolvedAsker = rawAskerUsername.isNotEmpty
+        ? rawAskerUsername
+        : (rawAskerDisplayName.isNotEmpty ? rawAskerDisplayName : 'gezgin');
+
+    final explicitLabel = json['created_at_label']?.toString().trim() ?? '';
+    final resolvedCreatedAtLabel = explicitLabel.isNotEmpty
+        ? explicitLabel
+        : formatCreatedAtLabelTr(json['created_at'], now: now);
+
+    final rawAnswer = json['answer_text']?.toString();
+    final trimmedAnswer = rawAnswer?.trim();
+
+    return RouteQuestionItem(
+      id: json['id']?.toString() ?? '',
+      askerUsername: resolvedAsker,
+      questionText: json['question_text']?.toString() ?? '',
+      createdAtLabel: resolvedCreatedAtLabel,
+      answerText:
+          (trimmedAnswer != null && trimmedAnswer.isNotEmpty) ? rawAnswer : null,
+    );
+  }
+
+  /// ISO-8601 `created_at` tarihini okunabilir Türkçe göreli veya `GG.AA.YYYY`
+  /// biçimine dönüştürür.
+  static String formatCreatedAtLabelTr(dynamic raw, {DateTime? now}) {
+    final text = raw?.toString().trim() ?? '';
+    if (text.isEmpty) return '';
+
+    final parsed = DateTime.tryParse(text);
+    if (parsed == null) return text;
+
+    final localDate = parsed.toLocal();
+    final reference = (now ?? DateTime.now()).toLocal();
+    final diff = reference.difference(localDate);
+
+    if (diff.isNegative || diff.inSeconds < 60) {
+      return 'Az önce';
+    }
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes} dk önce';
+    }
+    if (diff.inHours < 24) {
+      return '${diff.inHours} sa önce';
+    }
+    if (diff.inDays < 7) {
+      return '${diff.inDays} gün önce';
+    }
+    final dd = localDate.day.toString().padLeft(2, '0');
+    final mm = localDate.month.toString().padLeft(2, '0');
+    return '$dd.$mm.${localDate.year}';
+  }
+
   final String id;
   final String askerUsername;
   final String questionText;
@@ -240,19 +300,60 @@ class PublishedRouteFeedItem {
   }
 
   static RouteStopDetailItem _routeStopFromJson(Map<String, dynamic> json) {
+    final placeMap = json['place'] is Map
+        ? Map<String, dynamic>.from(json['place'] as Map)
+        : null;
+
+    final rawMediaUrls = parseJsonStringList(json['media_urls']);
+    final resolvedPhotoUrls = rawMediaUrls.isNotEmpty
+        ? rawMediaUrls
+        : parseJsonStringList(json['photo_urls']);
+
+    final rawSelectedVibes = parseJsonStringList(json['selected_vibes']);
+    final resolvedVibes = rawSelectedVibes.isNotEmpty
+        ? rawSelectedVibes
+        : parseJsonStringList(json['vibes']);
+
+    final mergedWarnings = <String>[];
+    final seenWarnings = <String>{};
+    for (final warning in <String>[
+      ...parseJsonStringList(json['warnings']),
+      ...parseJsonStringList(json['selected_warnings']),
+    ]) {
+      final cleaned = warning.trim();
+      if (cleaned.isNotEmpty && seenWarnings.add(cleaned)) {
+        mergedWarnings.add(cleaned);
+      }
+    }
+
+    final rawPlaceName = json['place_name']?.toString().trim() ?? '';
+    final fallbackPlaceName = placeMap?['default_name']?.toString().trim() ?? '';
+    final resolvedPlaceName =
+        rawPlaceName.isNotEmpty ? rawPlaceName : fallbackPlaceName;
+
+    final rawCity = json['city']?.toString().trim() ?? '';
+    final fallbackCity = placeMap?['city']?.toString().trim() ?? '';
+    final resolvedCity = rawCity.isNotEmpty ? rawCity : fallbackCity;
+
+    final rawCategory = json['ui_category']?.toString().trim() ?? '';
+    final fallbackCategory = placeMap?['ui_category']?.toString().trim() ?? '';
+    final resolvedCategory = rawCategory.isNotEmpty
+        ? rawCategory
+        : (fallbackCategory.isNotEmpty ? fallbackCategory : 'DESTINATION');
+
     return RouteStopDetailItem(
       id: json['id']?.toString() ?? '',
       orderIndex: parseJsonInt(json['order_index']),
       dayNumber: parseJsonInt(json['day_number'], fallback: 1),
-      placeName: json['place_name']?.toString() ?? '',
-      city: json['city']?.toString() ?? '',
-      uiCategory: json['ui_category']?.toString() ?? 'DESTINATION',
+      placeName: resolvedPlaceName,
+      city: resolvedCity,
+      uiCategory: resolvedCategory,
       verificationType: json['verification_type']?.toString() ?? 'MANUAL',
       rating: parseJsonInt(json['rating'], fallback: 5),
       comment: json['comment']?.toString() ?? '',
-      vibes: parseJsonStringList(json['vibes']),
-      warnings: parseJsonStringList(json['warnings']),
-      photoUrls: parseJsonStringList(json['photo_urls']),
+      vibes: resolvedVibes,
+      warnings: mergedWarnings,
+      photoUrls: resolvedPhotoUrls,
     );
   }
 
@@ -271,16 +372,7 @@ class PublishedRouteFeedItem {
   }
 
   static RouteQuestionItem _routeQuestionFromJson(Map<String, dynamic> json) {
-    return RouteQuestionItem(
-      id: json['id']?.toString() ?? '',
-      askerUsername: json['asker_username']?.toString() ?? 'gezgin',
-      questionText: json['question_text']?.toString() ?? '',
-      createdAtLabel:
-          json['created_at_label']?.toString() ??
-          json['created_at']?.toString() ??
-          '',
-      answerText: json['answer_text']?.toString(),
-    );
+    return RouteQuestionItem.fromJson(json);
   }
 
   static String _resolveCurrencySymbol(String? rawCurrency) {
@@ -349,6 +441,62 @@ class PublishedRouteFeedItem {
 
   List<String> get cappedPreviewPlaces =>
       previewPlaceNames.take(7).toList(growable: false);
+
+  PublishedRouteFeedItem copyWith({
+    List<RouteStopDetailItem>? stops,
+    List<RouteStayDetailItem>? stays,
+    List<RouteQuestionItem>? questions,
+    int? totalStopsCount,
+  }) {
+    return PublishedRouteFeedItem(
+      id: id,
+      title: title,
+      description: description,
+      authorUsername: authorUsername,
+      authorDisplayName: authorDisplayName,
+      authorRankLabel: authorRankLabel,
+      continent: continent,
+      countryCodes: countryCodes,
+      countryNames: countryNames,
+      cities: cities,
+      featuredMediaUrls: featuredMediaUrls,
+      previewPlaceNames: previewPlaceNames,
+      dateRangeText: dateRangeText,
+      adultsCount: adultsCount,
+      childrenCount: childrenCount,
+      durationDays: durationDays,
+      estimatedBudgetUsd: estimatedBudgetUsd,
+      estimatedBudgetLocal: estimatedBudgetLocal,
+      localCurrencySymbol: localCurrencySymbol,
+      budgetBreakdown: budgetBreakdown,
+      forkCount: forkCount,
+      isBoosted: isBoosted,
+      isQaEnabled: isQaEnabled,
+      stops: stops ?? this.stops,
+      stays: stays ?? this.stays,
+      questions: questions ?? this.questions,
+      totalStopsCount: totalStopsCount ?? this.totalStopsCount,
+    );
+  }
+}
+
+/// `GET /routes/discovery-deck?mode=ROUTES` sayfalama yanıt modeli.
+class HomeRoutesFeedPage {
+  const HomeRoutesFeedPage({
+    required this.items,
+    required this.totalCount,
+    required this.offset,
+    required this.limit,
+    required this.hasMore,
+    this.nextOffset,
+  });
+
+  final List<PublishedRouteFeedItem> items;
+  final int totalCount;
+  final int offset;
+  final int limit;
+  final bool hasMore;
+  final int? nextOffset;
 }
 
 enum RouteFilterPillType {

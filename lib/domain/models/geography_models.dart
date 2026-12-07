@@ -124,7 +124,7 @@ class GeographyDistrictNode {
   }
 }
 
-/// Coğrafya ağacındaki şehir düğümü (`GET /geography/tree`).
+/// Coğrafya ağacındaki şehir düğümü (`GET /geography/tree`, `GET /geography/cities`, `GET /geography/countries`).
 class GeographyCityNode {
   const GeographyCityNode({
     required this.id,
@@ -138,11 +138,18 @@ class GeographyCityNode {
     required this.placesCount,
     required this.routesCount,
     this.districts = const <GeographyDistrictNode>[],
+    this.countryName = '',
+    this.flagEmoji = '',
+    this.continentCode = '',
   });
 
   factory GeographyCityNode.fromJson(Map<String, dynamic> json) {
-    final name = json['name']?.toString().trim() ?? '';
+    final rawName = json['name']?.toString().trim() ?? '';
+    final rawLocalizedName = json['localized_name']?.toString().trim() ?? '';
     final defaultName = json['default_name']?.toString().trim() ?? '';
+    final name = rawName.isNotEmpty
+        ? rawName
+        : (rawLocalizedName.isNotEmpty ? rawLocalizedName : defaultName);
     final translations = _parseStringMap(json['name_translations']);
     final rawDistricts = json['districts'];
     final districts = rawDistricts is List
@@ -160,7 +167,7 @@ class GeographyCityNode {
       id: json['id']?.toString().trim() ?? '',
       slug: json['slug']?.toString().trim() ?? '',
       countryCode: json['country_code']?.toString().trim().toUpperCase() ?? '',
-      name: name.isNotEmpty ? name : defaultName,
+      name: name,
       defaultName: defaultName.isNotEmpty ? defaultName : name,
       nameTranslations: translations,
       imageUrl: json['image_url']?.toString().trim() ?? '',
@@ -168,6 +175,10 @@ class GeographyCityNode {
       placesCount: parseJsonInt(json['places_count']),
       routesCount: parseJsonInt(json['routes_count']),
       districts: districts,
+      countryName: json['country_name']?.toString().trim() ?? '',
+      flagEmoji: json['flag_emoji']?.toString().trim() ?? '',
+      continentCode:
+          json['continent_code']?.toString().trim().toUpperCase() ?? '',
     );
   }
 
@@ -182,6 +193,11 @@ class GeographyCityNode {
   final int placesCount;
   final int routesCount;
   final List<GeographyDistrictNode> districts;
+  final String countryName;
+  final String flagEmoji;
+  final String continentCode;
+
+  ContinentFilter get continentFilter => ContinentFilter.fromCode(continentCode);
 
   String localizedName([String lang = 'tr']) {
     return _resolveLocalizedName(
@@ -832,7 +848,7 @@ enum GeographyHemisphere {
   }
 }
 
-/// Coğrafya ağacındaki ülke düğümü (`GET /geography/tree`).
+/// Coğrafya ağacındaki ülke düğümü (`GET /geography/tree`, `GET /geography/countries`).
 class GeographyCountryNode {
   const GeographyCountryNode({
     required this.id,
@@ -851,6 +867,8 @@ class GeographyCountryNode {
     this.currencyCode = 'USD',
     this.currencySymbol = r'$',
     this.currencyNameTr = 'ABD Doları',
+    this.regionIds = const <String>[],
+    this.regionNames = const <String>[],
   });
 
   factory GeographyCountryNode.fromJson(Map<String, dynamic> json) {
@@ -912,6 +930,8 @@ class GeographyCountryNode {
       currencyCode: currencyCode,
       currencySymbol: currencySymbol,
       currencyNameTr: currencyNameTr,
+      regionIds: parseJsonStringList(json['region_ids']),
+      regionNames: parseJsonStringList(json['region_names']),
     );
   }
 
@@ -931,6 +951,8 @@ class GeographyCountryNode {
   final String currencyCode;
   final String currencySymbol;
   final String currencyNameTr;
+  final List<String> regionIds;
+  final List<String> regionNames;
 
   ContinentFilter get continentFilter => ContinentFilter.fromCode(continentCode);
 
@@ -970,7 +992,7 @@ class GeographyCountryNode {
   }
 }
 
-/// Coğrafya ağacındaki alt bölge (region) düğümü (`GET /geography/tree`).
+/// Coğrafya ağacındaki alt bölge (region) düğümü (`GET /geography/tree`, `GET /geography/regions`).
 class GeographyRegionNode {
   const GeographyRegionNode({
     required this.id,
@@ -985,6 +1007,7 @@ class GeographyRegionNode {
     required this.countryNames,
     required this.placesCount,
     required this.routesCount,
+    this.continentName = '',
   });
 
   factory GeographyRegionNode.fromJson(Map<String, dynamic> json) {
@@ -1008,6 +1031,7 @@ class GeographyRegionNode {
       countryNames: parseJsonStringList(json['country_names']),
       placesCount: parseJsonInt(json['places_count']),
       routesCount: parseJsonInt(json['routes_count']),
+      continentName: json['continent_name']?.toString().trim() ?? '',
     );
   }
 
@@ -1023,6 +1047,7 @@ class GeographyRegionNode {
   final List<String> countryNames;
   final int placesCount;
   final int routesCount;
+  final String continentName;
 
   ContinentFilter get continentFilter => ContinentFilter.fromCode(continentCode);
 
@@ -1393,4 +1418,338 @@ class GeographySearchResultItem {
       lang: lang,
     );
   }
+}
+
+/// `GET /geography/continents` yanıtındaki kıta özet öğesi.
+class GeographyContinentSummaryItem {
+  const GeographyContinentSummaryItem({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.defaultName,
+    required this.nameTranslations,
+    required this.imageUrl,
+    required this.regionsCount,
+    required this.countriesCount,
+    required this.placesCount,
+    required this.routesCount,
+  });
+
+  factory GeographyContinentSummaryItem.fromJson(Map<String, dynamic> json) {
+    final code = json['code']?.toString().trim().toUpperCase() ?? '';
+    final name = json['name']?.toString().trim() ?? '';
+    final defaultName = json['default_name']?.toString().trim() ?? '';
+    return GeographyContinentSummaryItem(
+      id: json['id']?.toString().trim() ?? '',
+      code: code,
+      name: name.isNotEmpty ? name : defaultName,
+      defaultName: defaultName.isNotEmpty ? defaultName : name,
+      nameTranslations: _parseStringMap(json['name_translations']),
+      imageUrl: json['image_url']?.toString().trim() ?? '',
+      regionsCount: parseJsonInt(json['regions_count']),
+      countriesCount: parseJsonInt(json['countries_count']),
+      placesCount: parseJsonInt(json['places_count']),
+      routesCount: parseJsonInt(json['routes_count']),
+    );
+  }
+
+  final String id;
+  final String code;
+  final String name;
+  final String defaultName;
+  final Map<String, String> nameTranslations;
+  final String imageUrl;
+  final int regionsCount;
+  final int countriesCount;
+  final int placesCount;
+  final int routesCount;
+
+  ContinentFilter get continentFilter => ContinentFilter.fromCode(code);
+
+  String localizedName([String lang = 'tr']) {
+    return _resolveLocalizedName(
+      name: name,
+      defaultName: defaultName,
+      nameTranslations: nameTranslations,
+      lang: lang,
+    );
+  }
+}
+
+/// `GET /geography/continents` tam yanıt modeli.
+class GeographyContinentsResponse {
+  const GeographyContinentsResponse({
+    required this.lang,
+    required this.continents,
+    required this.total,
+  });
+
+  factory GeographyContinentsResponse.fromJson(Map<String, dynamic> json) {
+    final rawLang = json['lang']?.toString().trim() ?? '';
+    final rawContinents = json['continents'];
+    final continents = rawContinents is List
+        ? rawContinents
+            .whereType<Map>()
+            .map(
+              (item) => GeographyContinentSummaryItem.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(growable: false)
+        : const <GeographyContinentSummaryItem>[];
+
+    final rawTotal = json['total'];
+    final total = rawTotal != null
+        ? parseJsonInt(rawTotal, fallback: continents.length)
+        : continents.length;
+
+    return GeographyContinentsResponse(
+      lang: rawLang.isNotEmpty ? rawLang : 'tr',
+      continents: continents,
+      total: total,
+    );
+  }
+
+  final String lang;
+  final List<GeographyContinentSummaryItem> continents;
+  final int total;
+}
+
+/// `GET /geography/regions` yanıtında kıta bazında gruplanmış alt bölge grubu.
+class GeographyRegionsGroup {
+  const GeographyRegionsGroup({
+    required this.continentCode,
+    required this.continentName,
+    required this.regions,
+  });
+
+  factory GeographyRegionsGroup.fromJson(Map<String, dynamic> json) {
+    final rawRegions = json['regions'];
+    final regions = rawRegions is List
+        ? rawRegions
+            .whereType<Map>()
+            .map(
+              (item) => GeographyRegionNode.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(growable: false)
+        : const <GeographyRegionNode>[];
+
+    return GeographyRegionsGroup(
+      continentCode:
+          json['continent_code']?.toString().trim().toUpperCase() ?? '',
+      continentName: json['continent_name']?.toString().trim() ?? '',
+      regions: regions,
+    );
+  }
+
+  final String continentCode;
+  final String continentName;
+  final List<GeographyRegionNode> regions;
+
+  ContinentFilter get continentFilter =>
+      ContinentFilter.fromCode(continentCode);
+}
+
+/// `GET /geography/regions` tam yanıt modeli.
+class GeographyRegionsResponse {
+  const GeographyRegionsResponse({
+    required this.lang,
+    required this.continentsFilter,
+    required this.regions,
+    required this.grouped,
+    required this.total,
+  });
+
+  factory GeographyRegionsResponse.fromJson(Map<String, dynamic> json) {
+    final rawLang = json['lang']?.toString().trim() ?? '';
+    final continentsFilter = parseJsonStringList(json['continents_filter'])
+        .map((c) => c.toUpperCase())
+        .toList(growable: false);
+
+    final rawRegions = json['regions'];
+    final regions = rawRegions is List
+        ? rawRegions
+            .whereType<Map>()
+            .map(
+              (item) => GeographyRegionNode.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(growable: false)
+        : const <GeographyRegionNode>[];
+
+    final rawGrouped = json['grouped'];
+    final grouped = rawGrouped is List
+        ? rawGrouped
+            .whereType<Map>()
+            .map(
+              (item) => GeographyRegionsGroup.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(growable: false)
+        : const <GeographyRegionsGroup>[];
+
+    final rawTotal = json['total'];
+    final total = rawTotal != null
+        ? parseJsonInt(rawTotal, fallback: regions.length)
+        : regions.length;
+
+    return GeographyRegionsResponse(
+      lang: rawLang.isNotEmpty ? rawLang : 'tr',
+      continentsFilter: continentsFilter,
+      regions: regions,
+      grouped: grouped,
+      total: total,
+    );
+  }
+
+  final String lang;
+  final List<String> continentsFilter;
+  final List<GeographyRegionNode> regions;
+  final List<GeographyRegionsGroup> grouped;
+  final int total;
+}
+
+/// `GET /geography/countries` yanıtında bölge bazında gruplanmış ülke grubu.
+class GeographyCountriesGroup {
+  const GeographyCountriesGroup({
+    required this.regionId,
+    required this.regionCode,
+    required this.regionName,
+    required this.continentCode,
+    required this.continentName,
+    required this.countries,
+  });
+
+  factory GeographyCountriesGroup.fromJson(Map<String, dynamic> json) {
+    final regionId = json['region_id']?.toString().trim() ?? '';
+    final regionCode = json['region_code']?.toString().trim() ?? '';
+    final rawCountries = json['countries'];
+    final countries = rawCountries is List
+        ? rawCountries
+            .whereType<Map>()
+            .map(
+              (item) => GeographyCountryNode.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(growable: false)
+        : const <GeographyCountryNode>[];
+
+    return GeographyCountriesGroup(
+      regionId: regionId.isNotEmpty ? regionId : regionCode,
+      regionCode: regionCode.isNotEmpty ? regionCode : regionId,
+      regionName: json['region_name']?.toString().trim() ?? '',
+      continentCode:
+          json['continent_code']?.toString().trim().toUpperCase() ?? '',
+      continentName: json['continent_name']?.toString().trim() ?? '',
+      countries: countries,
+    );
+  }
+
+  final String regionId;
+  final String regionCode;
+  final String regionName;
+  final String continentCode;
+  final String continentName;
+  final List<GeographyCountryNode> countries;
+
+  ContinentFilter get continentFilter =>
+      ContinentFilter.fromCode(continentCode);
+}
+
+/// `GET /geography/countries` tam yanıt modeli.
+class GeographyCountriesResponse {
+  const GeographyCountriesResponse({
+    required this.lang,
+    required this.countries,
+    required this.grouped,
+    required this.total,
+  });
+
+  factory GeographyCountriesResponse.fromJson(Map<String, dynamic> json) {
+    final rawLang = json['lang']?.toString().trim() ?? '';
+    final rawCountries = json['countries'];
+    final countries = rawCountries is List
+        ? rawCountries
+            .whereType<Map>()
+            .map(
+              (item) => GeographyCountryNode.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(growable: false)
+        : const <GeographyCountryNode>[];
+
+    final rawGrouped = json['grouped'];
+    final grouped = rawGrouped is List
+        ? rawGrouped
+            .whereType<Map>()
+            .map(
+              (item) => GeographyCountriesGroup.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(growable: false)
+        : const <GeographyCountriesGroup>[];
+
+    final rawTotal = json['total'];
+    final total = rawTotal != null
+        ? parseJsonInt(rawTotal, fallback: countries.length)
+        : countries.length;
+
+    return GeographyCountriesResponse(
+      lang: rawLang.isNotEmpty ? rawLang : 'tr',
+      countries: countries,
+      grouped: grouped,
+      total: total,
+    );
+  }
+
+  final String lang;
+  final List<GeographyCountryNode> countries;
+  final List<GeographyCountriesGroup> grouped;
+  final int total;
+}
+
+/// `GET /geography/cities` tam yanıt modeli.
+class GeographyCitiesResponse {
+  const GeographyCitiesResponse({
+    required this.lang,
+    required this.cities,
+    required this.total,
+  });
+
+  factory GeographyCitiesResponse.fromJson(Map<String, dynamic> json) {
+    final rawLang = json['lang']?.toString().trim() ?? '';
+    final rawCities = json['cities'];
+    final cities = rawCities is List
+        ? rawCities
+            .whereType<Map>()
+            .map(
+              (item) => GeographyCityNode.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(growable: false)
+        : const <GeographyCityNode>[];
+
+    final rawTotal = json['total'];
+    final total = rawTotal != null
+        ? parseJsonInt(rawTotal, fallback: cities.length)
+        : cities.length;
+
+    return GeographyCitiesResponse(
+      lang: rawLang.isNotEmpty ? rawLang : 'tr',
+      cities: cities,
+      total: total,
+    );
+  }
+
+  final String lang;
+  final List<GeographyCityNode> cities;
+  final int total;
 }

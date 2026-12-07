@@ -18,16 +18,12 @@ void main() {
       expect(find.byType(AppBar).hitTestable(), findsOneWidget);
       expect(find.byTooltip('Rota Oluştur').hitTestable(), findsOneWidget);
 
-      // Rota Oluştur sekmesine geç
-      await tester.tap(find.byTooltip('Rota Oluştur'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
-
-      expect(find.text('Rota Oluştur'), findsOneWidget);
       final initialBottomNavRect = tester.getRect(find.byTooltip('Rota Oluştur'));
 
-      // Route Builder içindeki dikey scrollable'ı bul
-      final scrollableFinder = find.byType(Scrollable).first;
+      // Anasayfa Rotalar akışındaki dikey scrollable'ı bul
+      final scrollableFinder = find.byKey(
+        const PageStorageKey<String>('home-feed-routes-list'),
+      );
 
       // 1. Aşağıya doğru kaydır (drag up, content moves up / scroll down)
       await tester.drag(scrollableFinder, const Offset(0, -350));
@@ -48,7 +44,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 450));
 
       // Topbar ve Alt Bar görünür olmalı
-      expect(find.text('Rota Oluştur'), findsOneWidget);
+      expect(find.text('Rotalar'), findsOneWidget);
       expect(find.byType(AppBar).hitTestable(), findsOneWidget);
       expect(find.byTooltip('Rota Oluştur').hitTestable(), findsOneWidget);
     },
@@ -104,7 +100,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 450));
 
       // Sekme değişince Topbar otomatik olarak görünür olmalı
-      expect(find.text('Rota Oluştur'), findsOneWidget);
+      expect(find.text('Mekanlar'), findsOneWidget);
       expect(find.byType(AppBar).hitTestable(), findsOneWidget);
       expect(find.text('Builder Item 0'), findsOneWidget);
     },

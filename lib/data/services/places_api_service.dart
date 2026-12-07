@@ -323,6 +323,24 @@ class PlacesApiService {
     return true;
   }
 
+  /// 15) `GET /places/:id/ai-overview`
+  Future<PlaceAiOverview> fetchPlaceAiOverview(
+    String placeId, {
+    String lang = 'tr',
+  }) async {
+    final encodedId = Uri.encodeComponent(placeId.trim());
+    final effectiveLang = lang.trim().isNotEmpty ? lang.trim() : 'tr';
+    final payload = await apiClient.get(
+      '/places/$encodedId/ai-overview',
+      queryParameters: <String, dynamic>{
+        'lang': effectiveLang,
+      },
+    );
+    return PlaceAiOverview.fromJson(
+      _requireMap(payload, '/places/$encodedId/ai-overview'),
+    );
+  }
+
   Map<String, dynamic> _requireMap(dynamic payload, String path) {
     if (payload is Map<String, dynamic>) {
       return payload;

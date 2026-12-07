@@ -314,6 +314,24 @@ class BeenHereApiClient {
     );
   }
 
+  /// Executes an HTTP `PUT` request and returns the unwrapped response payload.
+  Future<dynamic> put(
+    String path, {
+    Object? body,
+    Map<String, dynamic>? queryParameters,
+    Map<String, String>? headers,
+    bool includeAuth = true,
+  }) {
+    return _request(
+      'PUT',
+      path,
+      body: body,
+      queryParameters: queryParameters,
+      headers: headers,
+      includeAuth: includeAuth,
+    );
+  }
+
   /// Executes an HTTP `PATCH` request and returns the unwrapped response payload.
   Future<dynamic> patch(
     String path, {
@@ -477,6 +495,13 @@ class BeenHereApiClient {
           break;
         case 'POST':
           pendingRequest = _client.post(
+            uri,
+            headers: headers,
+            body: encodedBody,
+          );
+          break;
+        case 'PUT':
+          pendingRequest = _client.put(
             uri,
             headers: headers,
             body: encodedBody,

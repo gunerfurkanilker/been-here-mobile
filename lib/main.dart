@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 
 import 'data/services/been_here_api_client.dart';
 import 'data/services/geography_api_service.dart';
+import 'data/services/media_api_service.dart';
 import 'data/services/places_api_service.dart';
+import 'data/services/routes_api_service.dart';
 import 'data/stores/geography_store.dart';
 import 'data/stores/places_store.dart';
 import 'ui/core/theme/been_here_theme.dart';
@@ -30,6 +32,8 @@ class BeenHereApp extends StatefulWidget {
     this.placesStore,
     this.geographyApiService,
     this.geographyStore,
+    this.routesApiService,
+    this.mediaApiService,
     this.enablePlacesRemoteBackend,
   });
 
@@ -38,6 +42,8 @@ class BeenHereApp extends StatefulWidget {
   final PlacesStore? placesStore;
   final GeographyApiService? geographyApiService;
   final GeographyStore? geographyStore;
+  final RoutesApiService? routesApiService;
+  final MediaApiService? mediaApiService;
   final bool? enablePlacesRemoteBackend;
 
   @override
@@ -53,8 +59,11 @@ class _BeenHereAppState extends State<BeenHereApp> {
   BeenHereApiClient? _ownedApiClient;
   PlacesStore? _ownedPlacesStore;
   PlacesStore? _activePlacesStore;
+  PlacesApiService? _activePlacesApiService;
   GeographyStore? _ownedGeographyStore;
   GeographyStore? _activeGeographyStore;
+  RoutesApiService? _activeRoutesApiService;
+  MediaApiService? _activeMediaApiService;
   late final bool _enablePlacesRemoteBackend;
 
   bool _resolvePlacesRemoteBackend() {
@@ -75,6 +84,8 @@ class _BeenHereAppState extends State<BeenHereApp> {
   HomeFeedViewModel get homeFeedViewModel =>
       _homeFeedViewModel ??= HomeFeedViewModel(
         geographyStore: _activeGeographyStore,
+        routesApiService: _activeRoutesApiService,
+        enableRemoteBackend: _activeRoutesApiService != null,
       );
   PlaceSearchViewModel get placeSearchViewModel =>
       _placeSearchViewModel ??= PlaceSearchViewModel(
@@ -85,12 +96,31 @@ class _BeenHereAppState extends State<BeenHereApp> {
   RouteBuilderViewModel get routeBuilderViewModel =>
       _routeBuilderViewModel ??= RouteBuilderViewModel(
         geographyStore: _activeGeographyStore,
+        routesApiService: _activeRoutesApiService,
+        mediaApiService: _activeMediaApiService,
+        placesApiService: _activePlacesApiService,
+        enableRemoteBackend: _activeRoutesApiService != null,
       );
+
+  void _syncRouteBuilderHeaderTitle() {
+    final builder = _routeBuilderViewModel;
+    final shell = _shellViewModel;
+    if (builder == null || shell == null) {
+      return;
+    }
+    shell.updateRouteBuilderHeaderTitle(builder.currentStageHeaderTitle);
+  }
 
   @override
   void initState() {
     super.initState();
     _enablePlacesRemoteBackend = _resolvePlacesRemoteBackend();
+    if (widget.placesApiService != null) {
+      _activePlacesApiService = widget.placesApiService;
+    } else if (widget.placesStore != null) {
+      _activePlacesApiService = widget.placesStore!.apiService;
+    }
+
     if (_enablePlacesRemoteBackend) {
       if (widget.placesStore != null) {
         _activePlacesStore = widget.placesStore;
@@ -98,7 +128,8 @@ class _BeenHereAppState extends State<BeenHereApp> {
         final client =
             widget.apiClient ?? (_ownedApiClient ??= BeenHereApiClient());
         final service =
-            widget.placesApiService ?? PlacesApiService(apiClient: client);
+            _activePlacesApiService ?? PlacesApiService(apiClient: client);
+        _activePlacesApiService = service;
         _ownedPlacesStore = PlacesStore(apiService: service);
         _activePlacesStore = _ownedPlacesStore;
       }
@@ -122,10 +153,35 @@ class _BeenHereAppState extends State<BeenHereApp> {
       }
     }
 
+    final enableRoutesService =
+        _enablePlacesRemoteBackend || widget.routesApiService != null;
+    if (enableRoutesService) {
+      if (widget.routesApiService != null) {
+        _activeRoutesApiService = widget.routesApiService;
+      } else {
+        final client =
+            widget.apiClient ?? (_ownedApiClient ??= BeenHereApiClient());
+        _activeRoutesApiService = RoutesApiService(apiClient: client);
+      }
+    }
+
+    if (enableRoutesService || widget.mediaApiService != null) {
+      if (widget.mediaApiService != null) {
+        _activeMediaApiService = widget.mediaApiService;
+      } else {
+        final client =
+            widget.apiClient ?? (_ownedApiClient ??= BeenHereApiClient());
+        _activeMediaApiService = MediaApiService(apiClient: client);
+      }
+    }
+
     final _ = shellViewModel;
     final _ = homeFeedViewModel;
     final _ = placeSearchViewModel;
     final _ = routeBuilderViewModel;
+
+    routeBuilderViewModel.addListener(_syncRouteBuilderHeaderTitle);
+    _syncRouteBuilderHeaderTitle();
 
     if (_enablePlacesRemoteBackend &&
         _activePlacesStore != null &&
@@ -138,10 +194,17 @@ class _BeenHereAppState extends State<BeenHereApp> {
         !_activeGeographyStore!.isLoading) {
       unawaited(_activeGeographyStore!.ensureLoaded(lang: 'tr'));
     }
+    if (_activeRoutesApiService != null &&
+        _homeFeedViewModel != null &&
+        !_homeFeedViewModel!.hasCompletedInitialLoad &&
+        !_homeFeedViewModel!.isLoadingFeed) {
+      unawaited(_homeFeedViewModel!.loadInitialFeed());
+    }
   }
 
   @override
   void dispose() {
+    _routeBuilderViewModel?.removeListener(_syncRouteBuilderHeaderTitle);
     _shellViewModel?.dispose();
     _homeFeedViewModel?.dispose();
     _placeSearchViewModel?.dispose();

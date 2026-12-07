@@ -26,6 +26,7 @@ class RouteDetailScreen extends StatefulWidget {
 class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final TextEditingController _questionController = TextEditingController();
   PageController? _stopsPageController;
+  bool _stopsControllerHasMultiple = false;
   ScrollController? _scrollController;
 
   int _currentHeaderSlide = 0;
@@ -40,44 +41,72 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         (ScrollController()..addListener(_onScroll));
   }
 
-  PageController get stopsPageController {
-    return _stopsPageController ??= PageController(
-      viewportFraction: widget.route.stops.length > 1 ? 0.86 : 1.0,
-      initialPage: 0,
-    );
+  PageController _resolveStopsPageController({
+    required int stopCount,
+    required int safeActiveIndex,
+  }) {
+    final hasMultiple = stopCount > 1;
+    final current = _stopsPageController;
+    if (current == null) {
+      _stopsControllerHasMultiple = hasMultiple;
+      final created = PageController(
+        viewportFraction: hasMultiple ? 0.86 : 1.0,
+        initialPage: safeActiveIndex,
+      );
+      _stopsPageController = created;
+      return created;
+    }
+    if (_stopsControllerHasMultiple != hasMultiple) {
+      final oldController = current;
+      _stopsControllerHasMultiple = hasMultiple;
+      final created = PageController(
+        viewportFraction: hasMultiple ? 0.86 : 1.0,
+        initialPage: safeActiveIndex,
+      );
+      _stopsPageController = created;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        oldController.dispose();
+      });
+      return created;
+    }
+    return current;
+  }
+
+  void _scheduleEnsureRouteDetailLoaded() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.viewModel.ensureRouteDetailLoaded(widget.route.id);
+    });
   }
 
   @override
   void initState() {
     super.initState();
-    // Güvenli başlatma: hem initState hem de Hot Reload anında lazy getter ile çalışır
-    final _ = stopsPageController;
+    final initialStopsCount =
+        widget.viewModel.resolvedRouteDetail(widget.route).stops.length;
+    _resolveStopsPageController(
+      stopCount: initialStopsCount,
+      safeActiveIndex: 0,
+    );
     final _ = scrollController;
+    _scheduleEnsureRouteDetailLoaded();
   }
 
   @override
   void didUpdateWidget(covariant RouteDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldHasMultiple = oldWidget.route.stops.length > 1;
-    final newHasMultiple = widget.route.stops.length > 1;
+    final resolvedStops =
+        widget.viewModel.resolvedRouteDetail(widget.route).stops;
     if (oldWidget.route.id != widget.route.id) {
       _activeStopIndex = 0;
+      _currentHeaderSlide = 0;
       _stopsPageController?.dispose();
       _stopsPageController = null;
-    } else if (oldHasMultiple != newHasMultiple) {
-      final targetPage = widget.route.stops.isEmpty
-          ? 0
-          : _activeStopIndex.clamp(0, widget.route.stops.length - 1);
-      _activeStopIndex = targetPage;
-      _stopsPageController?.dispose();
-      _stopsPageController = PageController(
-        viewportFraction: newHasMultiple ? 0.86 : 1.0,
-        initialPage: targetPage,
-      );
-    } else if (widget.route.stops.isEmpty) {
+      _scheduleEnsureRouteDetailLoaded();
+    } else if (resolvedStops.isEmpty) {
       _activeStopIndex = 0;
-    } else if (_activeStopIndex >= widget.route.stops.length) {
-      _activeStopIndex = widget.route.stops.length - 1;
+    } else if (_activeStopIndex >= resolvedStops.length) {
+      _activeStopIndex = resolvedStops.length - 1;
     }
   }
 
@@ -183,12 +212,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final route = widget.route;
-    final sliderImages = route.cappedFeaturedMedia;
-    final stops = route.stops;
-    final safeActiveStopIndex =
-        stops.isEmpty ? 0 : _activeStopIndex.clamp(0, stops.length - 1);
-
     final rawTopPadding = MediaQuery.paddingOf(context).top;
     // Safari Web veya notch'suz ortamlarda üst sınıra yapışmayı önlemek için minimum 14px nefes payı
     final topPadding = rawTopPadding > 0 ? rawTopPadding : 14.0;
@@ -200,6 +223,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       body: ListenableBuilder(
         listenable: widget.viewModel,
         builder: (context, _) {
+          final route = widget.viewModel.resolvedRouteDetail(widget.route);
+          final sliderImages = route.cappedFeaturedMedia;
+          final safeHeaderSlide = sliderImages.isEmpty
+              ? 0
+              : _currentHeaderSlide.clamp(0, sliderImages.length - 1);
+          final stops = route.stops;
+          final safeActiveStopIndex =
+              stops.isEmpty ? 0 : _activeStopIndex.clamp(0, stops.length - 1);
+          final activeStopsPageController = _resolveStopsPageController(
+            stopCount: stops.length,
+            safeActiveIndex: safeActiveStopIndex,
+          );
+          final isDetailLoading =
+              widget.viewModel.isRouteDetailLoading(route.id);
+          final detailError = widget.viewModel.routeDetailError(route.id);
           final questions = widget.viewModel.getQuestionsForRoute(route);
 
           return Stack(
@@ -218,50 +256,71 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                         fit: StackFit.expand,
                         children: [
                           // Sağa-Sola Kaydırılabilir Üst Fotoğraf Slider'ı
-                          PageView.builder(
-                            itemCount: sliderImages.length,
-                            onPageChanged: (idx) {
-                              setState(() {
-                                _currentHeaderSlide = idx;
-                              });
-                            },
-                            itemBuilder: (context, index) {
-                              final imageUrl = sliderImages[index];
-                              final imgWidget = Image.network(
-                                imageUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) {
-                                  return Container(
-                                    decoration: const BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          Color(0xFF1E3A5F),
-                                          Color(0xFF0F2027),
-                                        ],
+                          if (sliderImages.isEmpty)
+                            Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    Color(0xFF1E3A5F),
+                                    Color(0xFF0F2027),
+                                  ],
+                                ),
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.landscape_rounded,
+                                  size: 54,
+                                  color: BeenHereColors.secondaryAmber,
+                                ),
+                              ),
+                            )
+                          else
+                            PageView.builder(
+                              itemCount: sliderImages.length,
+                              onPageChanged: (idx) {
+                                setState(() {
+                                  _currentHeaderSlide = idx;
+                                });
+                              },
+                              itemBuilder: (context, index) {
+                                final imageUrl = sliderImages[index];
+                                final imgWidget = Image.network(
+                                  imageUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return Container(
+                                      decoration: const BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            Color(0xFF1E3A5F),
+                                            Color(0xFF0F2027),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    child: Center(
-                                      child: Icon(
-                                        Icons.landscape_rounded,
-                                        size: 54,
-                                        color: BeenHereColors.secondaryAmber,
+                                      child: Center(
+                                        child: Icon(
+                                          Icons.landscape_rounded,
+                                          size: 54,
+                                          color: BeenHereColors.secondaryAmber,
+                                        ),
                                       ),
-                                    ),
-                                  );
-                                },
-                              );
-
-                              if (index == 0) {
-                                return Hero(
-                                  tag: 'route-hero-image-${route.id}',
-                                  child: imgWidget,
+                                    );
+                                  },
                                 );
-                              }
-                              return imgWidget;
-                            },
-                          ),
+
+                                if (index == 0) {
+                                  return Hero(
+                                    tag: 'route-hero-image-${route.id}',
+                                    child: imgWidget,
+                                  );
+                                }
+                                return imgWidget;
+                              },
+                            ),
 
                           // Alt Gradyan Gölgesi (Noktalar ve sayaç için kontrast)
                           const IgnorePointer(
@@ -280,44 +339,45 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                           ),
 
                           // Sağ Altta Fotoğraf Sayacı (Örn: 2 / 5)
-                          Positioned(
-                            bottom: 16,
-                            right: 16,
-                            child: IgnorePointer(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.65),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.2),
+                          if (sliderImages.isNotEmpty)
+                            Positioned(
+                              bottom: 16,
+                              right: 16,
+                              child: IgnorePointer(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
                                   ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.photo_library_outlined,
-                                      size: 13,
-                                      color: Colors.white,
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(alpha: 0.2),
                                     ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      '${_currentHeaderSlide + 1} / ${sliderImages.length}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.photo_library_outlined,
+                                        size: 13,
                                         color: Colors.white,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        '${safeHeaderSlide + 1} / ${sliderImages.length}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
 
                           // Alt Ortada Slider Noktaları (Dots) - İndikatör alanı tertemiz!
                           if (sliderImages.length > 1)
@@ -328,8 +388,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                                 child: Row(
                                   children: List.generate(sliderImages.length,
                                       (idx) {
-                                    final isSelected =
-                                        idx == _currentHeaderSlide;
+                                    final isSelected = idx == safeHeaderSlide;
                                     return AnimatedContainer(
                                       duration:
                                           const Duration(milliseconds: 200),
@@ -585,9 +644,88 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                           const SizedBox(height: 14),
 
                           // MEKANLAR İÇİN SONLU CAROUSEL (2+ DURAKTA SONRAKİ İTEM UÇTAN GÖRÜNÜR)
-                          if (stops.isEmpty)
+                          if (isDetailLoading && stops.isEmpty)
+                            Container(
+                              key: const ValueKey<String>(
+                                'route-detail-loading-indicator',
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 20,
+                              ),
+                              decoration: BoxDecoration(
+                                color: BeenHereColors.surface,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: BeenHereColors.borderSubtle,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.4,
+                                      color: BeenHereColors.primaryCompass,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      'Duraklar ve gezgin notları yükleniyor...',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: BeenHereColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else if (detailError != null && stops.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: BeenHereColors.surface,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: BeenHereColors.borderSubtle,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    detailError,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: BeenHereColors.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  FilledButton.icon(
+                                    key: const ValueKey<String>(
+                                      'route-detail-retry-button',
+                                    ),
+                                    onPressed: () => widget.viewModel
+                                        .ensureRouteDetailLoaded(
+                                      route.id,
+                                      forceRefresh: true,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Tekrar Dene'),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else if (stops.isEmpty)
                             Padding(
-                              padding: EdgeInsets.symmetric(vertical: 16),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
                               child: Text(
                                 'Bu rotada henüz eklenmiş durak bulunmuyor.',
                                 style: TextStyle(
@@ -607,7 +745,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                                   },
                                 ),
                                 child: PageView.builder(
-                                  controller: stopsPageController,
+                                  key: ValueKey<String>(
+                                    'route-stops-pageview-${route.id}-${stops.length > 1}',
+                                  ),
+                                  controller: activeStopsPageController,
                                   padEnds: false,
                                   itemCount: stops.length,
                                   onPageChanged: (idx) {
@@ -1529,24 +1670,28 @@ class _StopSliderCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 8),
                     child: Row(
                       children: [
-                        _PlaceCardActionButton(
-                          icon: isSaved
-                              ? Icons.flag_rounded
-                              : Icons.outlined_flag_rounded,
-                          label: isSaved ? 'Listede' : 'Kaydet',
-                          isActive: isSaved,
-                          activeColor: BeenHereColors.goldLeague,
-                          onTap: onToggleSave,
+                        Flexible(
+                          child: _PlaceCardActionButton(
+                            icon: isSaved
+                                ? Icons.flag_rounded
+                                : Icons.outlined_flag_rounded,
+                            label: isSaved ? 'Listede' : 'Kaydet',
+                            isActive: isSaved,
+                            activeColor: BeenHereColors.goldLeague,
+                            onTap: onToggleSave,
+                          ),
                         ),
                         const SizedBox(width: 8),
-                        _PlaceCardActionButton(
-                          icon: isAddedToRoute
-                              ? Icons.check_circle_rounded
-                              : Icons.add_location_alt_rounded,
-                          label: isAddedToRoute ? 'Rotada' : 'Rotaya Ekle',
-                          isActive: isAddedToRoute,
-                          activeColor: BeenHereColors.verifiedEmerald,
-                          onTap: onToggleAddToRoute,
+                        Flexible(
+                          child: _PlaceCardActionButton(
+                            icon: isAddedToRoute
+                                ? Icons.check_circle_rounded
+                                : Icons.add_location_alt_rounded,
+                            label: isAddedToRoute ? 'Rotada' : 'Rotaya Ekle',
+                            isActive: isAddedToRoute,
+                            activeColor: BeenHereColors.verifiedEmerald,
+                            onTap: onToggleAddToRoute,
+                          ),
                         ),
                       ],
                     ),
@@ -1992,14 +2137,18 @@ class _DetailChip extends StatelessWidget {
                 : BeenHereColors.goldLeague,
           ),
           const SizedBox(width: 6),
-          Text(
-            text,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: isAccent
-                  ? BeenHereColors.verifiedEmerald
-                  : BeenHereColors.textPrimary,
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isAccent
+                    ? BeenHereColors.verifiedEmerald
+                    : BeenHereColors.textPrimary,
+              ),
             ),
           ),
         ],
@@ -2056,12 +2205,16 @@ class _PlaceCardActionButton extends StatelessWidget {
                 color: fgColor,
               ),
               const SizedBox(width: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                  color: fgColor,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+                    color: fgColor,
+                  ),
                 ),
               ),
             ],

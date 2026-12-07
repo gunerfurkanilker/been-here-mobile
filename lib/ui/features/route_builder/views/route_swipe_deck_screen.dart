@@ -1,26 +1,39 @@
-import 'dart:math' as math;
+import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../../../../domain/models/place_discovery_models.dart';
 import '../../../core/theme/been_here_theme.dart';
 import '../view_models/route_builder_view_model.dart';
+import 'genie_effect_painter.dart';
+import 'route_day_planning_view.dart';
+import 'route_parameters_selectors.dart';
+import 'route_requirements_view.dart';
 
-/// 4. Adımda ("Rotayı Oluşturmaya Başla") sonrasında devreye giren:
+export 'genie_effect_painter.dart';
+
+/// 3 Aşamalı Rota Oluşturma Akışı (`Mekanlar` → `Planlama` → `Gereksinimler`):
 /// 1) Wireframe 1: 3'lü Rota Kurgulama Modu Seçim Ekranı (Özgün Rota, Gezgin Rotaları, Özel Turlar)
-/// 2) Wireframe 2: İnteraktif Swipe & Pick (Mekan Kaydırma) Ekranı
-/// 3) Wireframe 2 İstisna Kuralı: Özel Turlar (Tur Şirketleri) Özel Yönlendirme Ekranı
+/// 2) Aşama 1 (`Mekanlar`): İnteraktif Swipe & Pick (Mekan Kaydırma) Ekranı
+/// 3) Aşama 2 (`Planlama`): Günlük / Esnek Rota Planlama & Seyahat Parametreleri Ekranı
+/// 4) Aşama 3 (`Gereksinimler`): Konaklama, Ulaşım & Kişiye Özel Evraklar Ekranı
+/// 5) İstisna Kuralı: Özel Turlar (Tur Şirketleri) Özel Yönlendirme Ekranı
 class RouteSwipeDeckScreen extends StatelessWidget {
   const RouteSwipeDeckScreen({
     super.key,
     required this.viewModel,
     this.onBackToParameters,
+    this.onPickDocumentFile,
   });
 
   final RouteBuilderViewModel viewModel;
   final VoidCallback? onBackToParameters;
+  final Future<PickedRouteDocumentFile?> Function()? onPickDocumentFile;
 
   void _handleBackToParameters(BuildContext context) {
     HapticFeedback.lightImpact();
@@ -55,6 +68,15 @@ class RouteSwipeDeckScreen extends StatelessWidget {
               RouteCreationStage.swipeDeck => _RouteSwipeDeckStageView(
                   key: const ValueKey<String>('swipe-deck-stage-view'),
                   viewModel: viewModel,
+                ),
+              RouteCreationStage.dayPlanning => RouteDayPlanningView(
+                  key: const ValueKey<String>('route-day-planning-view'),
+                  viewModel: viewModel,
+                ),
+              RouteCreationStage.requirements => RouteRequirementsView(
+                  key: const ValueKey<String>('route-requirements-stage'),
+                  viewModel: viewModel,
+                  onPickDocumentFile: onPickDocumentFile,
                 ),
               RouteCreationStage.privateToursRedirect =>
                 _PrivateToursRedirectStageView(
@@ -403,7 +425,7 @@ class _PrivateToursRedirectStageView extends StatelessWidget {
                   ),
                   onTap: () {
                     HapticFeedback.lightImpact();
-                    viewModel.backToCreationModeSelection();
+                    viewModel.switchFromPrivateToursToSwipeDeck();
                   },
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
@@ -423,7 +445,7 @@ class _PrivateToursRedirectStageView extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Mod Seçimine Dön',
+                          'Mekan Seçimine Dön',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -656,40 +678,120 @@ class _RouteSwipeDeckStageView extends StatefulWidget {
 
 class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     with TickerProviderStateMixin {
-  /// Tinder tarzı tutup çekme (grab & pull) hareketinde hafif doğal salınım açısı (±6°).
-  static const double maxSwipeTiltAngleRadians = 6.0 * math.pi / 180.0;
+  /// Canlı sürükleme sırasında yarı-damlacık tavanına ulaşılan yatay mesafe (px).
+  static const double maxInteractiveGenieDistance = 110.0;
 
-  /// Kartın tam çekim ilerlemesine ulaştığı yatay sürükleme mesafesi (px).
-  static const double maxSwipeDragDistance = 160.0;
+  /// Parmağı bırakmadan önce canlı sürüklemede ulaşılabilecek maksimum zarif
+  /// yarı-damlacık ilerlemesi. (Threshold tamamlanınca `0.26 -> 1.0` tam
+  /// animasyon hızlıca akar.)
+  static const double maxInteractiveGenieProgress = 0.26;
 
   /// Kaydırma kararının tetiklenmesi için gereken minimum yatay eşik (px).
   static const double swipeTriggerThreshold = 60.0;
 
-  /// Sola kaydırma (Geçildi) kırmızı gölge ve vurgu rengi.
-  static const Color swipeLeftShadowColor = Color(0xFFE53935);
+  /// Hızlı fırlatma (flick) ile kaydırma kararının tetikleneceği hız eşiği (px/sn).
+  static const double swipeVelocityThreshold = 420.0;
+
+  /// Eşik tamamlandığında kartın sağ/sol ortadaki mini desteye seri emilme süresi.
+  static const Duration genieSwipeOutDuration = Duration(milliseconds: 185);
+
+  /// Eşik geçilmeden bırakıldığında kartın yumuşakça tam ekrana geri açılma süresi.
+  static const Duration genieSnapBackDuration = Duration(milliseconds: 200);
+
+  /// Dikey kaydırma (sonraya bırak / önceki mekana dön) mesafe eşiği (px).
+  static const double verticalSwipeTriggerThreshold = 58.0;
+
+  /// Dikey hızlı fırlatma hız eşiği (px/sn).
+  static const double verticalSwipeVelocityThreshold = 380.0;
+
+  /// Dikey geçiş çıkış animasyon süresi.
+  static const Duration verticalSlideOutDuration = Duration(milliseconds: 165);
+
+  /// Dikey eşik altı geri dönüş animasyon süresi.
+  static const Duration verticalSnapBackDuration = Duration(milliseconds: 180);
+
+  /// Masaüstü / trackpad tekerlek scroll debounce süresi.
+  static const Duration pointerScrollDebounce = Duration(milliseconds: 340);
+
+  /// Liste sonuna gelinip kategorize edilmemiş mekanlara dönüldüğünde gösterilen
+  /// üst mikro bildirim hapının görünürlük süresi.
+  static const Duration loopNoticeDisplayDuration = Duration(milliseconds: 2000);
 
   double _dragOffsetDx = 0.0;
-  bool _isAnimatingSwipeOut = false;
-  int _swipeOutDirection = 0; // +1: sağa (seçildi), -1: sola (geçildi)
-  double _swipeOutStartDx = 0.0;
-  double _swipeOutTargetDx = 0.0;
+  double _animStartProgress = 0.0;
+  int _animDirection = 0;
   String? _lastRenderedPlaceId;
 
+  bool _isDraggingVertically = false;
+  bool _isAnimatingVerticalOut = false;
+  bool _isAnimatingVerticalSnapBack = false;
+  int _verticalSlideDirection = 0; // -1: yukarı (sonraki), +1: aşağı (önceki)
+  double _verticalAnimStartDy = 0.0;
+  double _verticalAnimTargetDy = 0.0;
+  bool _isPointerScrollDebounced = false;
+  Timer? _pointerScrollDebounceTimer;
+  Timer? _loopNoticeTimer;
+
+  /// Sürükleme ve Genie animasyonlarında `setState()` tetiklemeden 60fps
+  /// GPU güncellemeleri yayınlayan hafif durum bildirici.
+  late final ValueNotifier<GenieDragSnapshot> _genieDragNotifier;
+
+  /// Dikey scroll / kaydırma (sonraya bırakma) ofsetini `setState()` olmadan
+  /// 60fps yayınlayan hafif bildirici.
+  late final ValueNotifier<double> _verticalDragOffsetNotifier;
+
+  /// Liste sonundan başa sarıldığında üst ortadaki mikro bildirim görünürlüğü.
+  late final ValueNotifier<bool> _showLoopNoticeNotifier;
+
   late final AnimationController _swipeOutController;
+  late final AnimationController _snapBackController;
+  late final AnimationController _verticalSlideOutController;
+  late final AnimationController _verticalSnapBackController;
   late final AnimationController _incomingCardOpacityController;
   late final Animation<double> _incomingCardOpacity;
-  late final AnimationController _iconPingController;
+
+  bool get _isHorizontalInteractionActive =>
+      _genieDragNotifier.value.isSwiping || _dragOffsetDx.abs() > 2.0;
+
+  bool get _isVerticalInteractionActive =>
+      _isDraggingVertically ||
+      _isAnimatingVerticalOut ||
+      _isAnimatingVerticalSnapBack ||
+      _verticalDragOffsetNotifier.value.abs() > 1.0;
 
   @override
   void initState() {
     super.initState();
     _lastRenderedPlaceId = widget.viewModel.currentDeckPlace?.id;
+    _genieDragNotifier = ValueNotifier<GenieDragSnapshot>(
+      GenieDragSnapshot.idle,
+    );
+    _verticalDragOffsetNotifier = ValueNotifier<double>(0.0);
+    _showLoopNoticeNotifier = ValueNotifier<bool>(false);
 
     _swipeOutController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 200),
+      duration: genieSwipeOutDuration,
     )..addListener(_onSwipeOutTick)
      ..addStatusListener(_onSwipeOutStatusChanged);
+
+    _snapBackController = AnimationController(
+      vsync: this,
+      duration: genieSnapBackDuration,
+    )..addListener(_onSnapBackTick)
+     ..addStatusListener(_onSnapBackStatusChanged);
+
+    _verticalSlideOutController = AnimationController(
+      vsync: this,
+      duration: verticalSlideOutDuration,
+    )..addListener(_onVerticalSlideOutTick)
+     ..addStatusListener(_onVerticalSlideOutStatusChanged);
+
+    _verticalSnapBackController = AnimationController(
+      vsync: this,
+      duration: verticalSnapBackDuration,
+    )..addListener(_onVerticalSnapBackTick)
+     ..addStatusListener(_onVerticalSnapBackStatusChanged);
 
     // İlk açılışta kart doğrudan 1.0 opasitede görünür;
     // sonraki mekana geçişlerde 0.0 -> 1.0 animasyonu çalışır.
@@ -701,12 +803,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     _incomingCardOpacity = CurvedAnimation(
       parent: _incomingCardOpacityController,
       curve: Curves.easeOutCubic,
-    );
-
-    // Tailwind animate-ping tarzı sonsuz (infinite) ikon yankı animasyonu
-    _iconPingController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
     );
 
     widget.viewModel.addListener(_onViewModelChanged);
@@ -725,16 +821,44 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   @override
   void dispose() {
     widget.viewModel.removeListener(_onViewModelChanged);
+    _pointerScrollDebounceTimer?.cancel();
+    _loopNoticeTimer?.cancel();
+    _genieDragNotifier.dispose();
+    _verticalDragOffsetNotifier.dispose();
+    _showLoopNoticeNotifier.dispose();
     _swipeOutController.dispose();
+    _snapBackController.dispose();
+    _verticalSlideOutController.dispose();
+    _verticalSnapBackController.dispose();
     _incomingCardOpacityController.dispose();
-    _iconPingController.dispose();
     super.dispose();
   }
 
+  void _triggerLoopNotice() {
+    _loopNoticeTimer?.cancel();
+    _showLoopNoticeNotifier.value = true;
+    _loopNoticeTimer = Timer(loopNoticeDisplayDuration, () {
+      if (mounted) {
+        _showLoopNoticeNotifier.value = false;
+      }
+    });
+  }
+
   void _onViewModelChanged() {
-    final nextId = widget.viewModel.currentDeckPlace?.id;
+    final String? nextId = widget.viewModel.currentDeckPlace?.id;
     if (nextId != _lastRenderedPlaceId) {
       _lastRenderedPlaceId = nextId;
+      if (_genieDragNotifier.value.isAnimatingSnapBack) {
+        _snapBackController.stop();
+        _dragOffsetDx = 0.0;
+        _animDirection = 0;
+        _genieDragNotifier.value = GenieDragSnapshot.idle;
+      }
+      if (_isAnimatingVerticalSnapBack) {
+        _verticalSnapBackController.stop();
+        _isAnimatingVerticalSnapBack = false;
+        _verticalDragOffsetNotifier.value = 0.0;
+      }
       if (nextId != null) {
         _incomingCardOpacityController.forward(from: 0.0);
       } else {
@@ -744,148 +868,518 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   }
 
   void _onSwipeOutTick() {
-    if (!mounted || !_isAnimatingSwipeOut) return;
-    final t = Curves.easeOutCubic.transform(_swipeOutController.value);
-    setState(() {
-      _dragOffsetDx =
-          _swipeOutStartDx + (_swipeOutTargetDx - _swipeOutStartDx) * t;
-    });
+    if (!mounted || !_genieDragNotifier.value.isAnimatingSwipeOut) return;
+    final double t = Curves.easeInCubic.transform(_swipeOutController.value);
+    final double nextProgress =
+        (_animStartProgress + (1.0 - _animStartProgress) * t).clamp(0.0, 1.0);
+    _genieDragNotifier.value = GenieDragSnapshot(
+      progress: nextProgress,
+      direction: _animDirection,
+      isAnimatingSwipeOut: true,
+    );
   }
 
   void _onSwipeOutStatusChanged(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
-    final int direction = _swipeOutDirection;
-    setState(() {
-      _isAnimatingSwipeOut = false;
-      _swipeOutDirection = 0;
-      _dragOffsetDx = 0.0;
-    });
+    final int direction = _animDirection;
+    _animDirection = 0;
+    _dragOffsetDx = 0.0;
+    _genieDragNotifier.value = GenieDragSnapshot.idle;
 
     if (direction > 0) {
       widget.viewModel.swipeCurrentPlaceRight();
     } else if (direction < 0) {
       widget.viewModel.swipeCurrentPlaceLeft();
     }
+    if (widget.viewModel.didJustLoopUncategorized) {
+      _triggerLoopNotice();
+    }
+  }
+
+  void _onSnapBackTick() {
+    if (!mounted || !_genieDragNotifier.value.isAnimatingSnapBack) return;
+    final double t = Curves.easeOutCubic.transform(_snapBackController.value);
+    final double nextProgress =
+        (_animStartProgress * (1.0 - t)).clamp(0.0, 1.0);
+    _dragOffsetDx = _animDirection *
+        (nextProgress / maxInteractiveGenieProgress) *
+        maxInteractiveGenieDistance;
+    _genieDragNotifier.value = GenieDragSnapshot(
+      progress: nextProgress,
+      direction: _animDirection,
+      isAnimatingSnapBack: true,
+    );
+  }
+
+  void _onSnapBackStatusChanged(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    _animDirection = 0;
+    _dragOffsetDx = 0.0;
+    _genieDragNotifier.value = GenieDragSnapshot.idle;
+  }
+
+  void _onVerticalSlideOutTick() {
+    if (!mounted || !_isAnimatingVerticalOut) return;
+    final double t = Curves.easeInCubic.transform(
+      _verticalSlideOutController.value,
+    );
+    _verticalDragOffsetNotifier.value =
+        _verticalAnimStartDy + (_verticalAnimTargetDy - _verticalAnimStartDy) * t;
+  }
+
+  void _onVerticalSlideOutStatusChanged(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    final int dir = _verticalSlideDirection;
+    _isAnimatingVerticalOut = false;
+    _verticalSlideDirection = 0;
+    _verticalDragOffsetNotifier.value = 0.0;
+
+    if (dir < 0) {
+      final bool wrapped = widget.viewModel.moveToNextDeckPlace();
+      if (wrapped) {
+        _triggerLoopNotice();
+      }
+    } else if (dir > 0) {
+      widget.viewModel.moveToPreviousDeckPlace();
+    }
+  }
+
+  void _onVerticalSnapBackTick() {
+    if (!mounted || !_isAnimatingVerticalSnapBack) return;
+    final double t = Curves.easeOutCubic.transform(
+      _verticalSnapBackController.value,
+    );
+    _verticalDragOffsetNotifier.value = _verticalAnimStartDy * (1.0 - t);
+  }
+
+  void _onVerticalSnapBackStatusChanged(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    _isAnimatingVerticalSnapBack = false;
+    _verticalDragOffsetNotifier.value = 0.0;
+  }
+
+  void _startVerticalSlideOut({required bool moveToNext}) {
+    if (_isAnimatingVerticalSnapBack) {
+      _verticalSnapBackController.stop();
+      _isAnimatingVerticalSnapBack = false;
+    }
+    _isDraggingVertically = false;
+    _isAnimatingVerticalOut = true;
+    _verticalSlideDirection = moveToNext ? -1 : 1;
+    _verticalAnimStartDy = _verticalDragOffsetNotifier.value;
+    _verticalAnimTargetDy = moveToNext ? -460.0 : 460.0;
+    _verticalSlideOutController.forward(from: 0.0);
+  }
+
+  void _startVerticalSnapBack() {
+    final double currentDy = _verticalDragOffsetNotifier.value;
+    if (currentDy.abs() <= 0.5) {
+      _verticalDragOffsetNotifier.value = 0.0;
+      _isAnimatingVerticalSnapBack = false;
+      return;
+    }
+    _isAnimatingVerticalSnapBack = true;
+    _verticalAnimStartDy = currentDy;
+    _verticalSnapBackController.forward(from: 0.0);
   }
 
   void _startSwipeOutAnimation({required bool isRight}) {
-    if (_iconPingController.isAnimating) {
-      _iconPingController.stop();
+    final GenieDragSnapshot current = _genieDragNotifier.value;
+    if (current.isAnimatingSnapBack) {
+      _snapBackController.stop();
     }
-    _isAnimatingSwipeOut = true;
-    _swipeOutDirection = isRight ? 1 : -1;
-    _swipeOutStartDx = _dragOffsetDx;
-    _swipeOutTargetDx = isRight
-        ? math.max(_dragOffsetDx, maxSwipeDragDistance * 1.45)
-        : math.min(_dragOffsetDx, -maxSwipeDragDistance * 1.45);
+    final int targetDirection = isRight ? 1 : -1;
+    _animStartProgress =
+        current.direction == targetDirection ? current.progress : 0.0;
+    _animDirection = targetDirection;
+    _genieDragNotifier.value = GenieDragSnapshot(
+      progress: _animStartProgress,
+      direction: targetDirection,
+      isAnimatingSwipeOut: true,
+    );
     _swipeOutController.forward(from: 0.0);
   }
 
-  void _handleHorizontalDragUpdate(DragUpdateDetails details) {
-    if (_isAnimatingSwipeOut || widget.viewModel.currentDeckPlace == null) {
+  void _startSnapBackAnimation() {
+    final GenieDragSnapshot current = _genieDragNotifier.value;
+    if (current.progress <= 0.001) {
+      _dragOffsetDx = 0.0;
+      _animDirection = 0;
+      _genieDragNotifier.value = GenieDragSnapshot.idle;
       return;
     }
-    setState(() {
-      _dragOffsetDx += details.delta.dx;
-    });
-    if (_dragOffsetDx.abs() > 2.0) {
-      if (!_iconPingController.isAnimating) {
-        _iconPingController.repeat();
-      }
-    } else if (_iconPingController.isAnimating) {
-      _iconPingController.stop();
-      _iconPingController.value = 0.0;
+    _animStartProgress = current.progress;
+    _animDirection = current.direction;
+    _genieDragNotifier.value = GenieDragSnapshot(
+      progress: current.progress,
+      direction: current.direction,
+      isAnimatingSnapBack: true,
+    );
+    _snapBackController.forward(from: 0.0);
+  }
+
+  void _handleHorizontalDragUpdate(DragUpdateDetails details) {
+    final GenieDragSnapshot current = _genieDragNotifier.value;
+    if (_isVerticalInteractionActive ||
+        current.isAnimatingSwipeOut ||
+        widget.viewModel.currentDeckPlace == null) {
+      return;
+    }
+    if (current.isAnimatingSnapBack) {
+      _snapBackController.stop();
+    }
+
+    final double nextDx = _dragOffsetDx + details.delta.dx;
+    _dragOffsetDx = nextDx;
+
+    if (nextDx.abs() > 2.0) {
+      final int direction = nextDx > 0 ? 1 : -1;
+      final double progress =
+          (nextDx.abs() / maxInteractiveGenieDistance).clamp(0.0, 1.0) *
+              maxInteractiveGenieProgress;
+      _genieDragNotifier.value = GenieDragSnapshot(
+        progress: progress,
+        direction: direction,
+      );
+    } else {
+      _genieDragNotifier.value = GenieDragSnapshot.idle;
     }
   }
 
   void _handleHorizontalDragEnd(DragEndDetails details) {
-    if (_iconPingController.isAnimating) {
-      _iconPingController.stop();
+    if (_isVerticalInteractionActive ||
+        _genieDragNotifier.value.isAnimatingSwipeOut) {
+      return;
     }
-    if (_isAnimatingSwipeOut) return;
     if (widget.viewModel.currentDeckPlace == null) {
-      if (_dragOffsetDx != 0.0) {
-        setState(() => _dragOffsetDx = 0.0);
-      }
+      _startSnapBackAnimation();
       return;
     }
 
-    final velocity = details.primaryVelocity ?? 0.0;
-    if (_dragOffsetDx >= swipeTriggerThreshold || velocity > 420.0) {
+    final double velocity = details.primaryVelocity ?? 0.0;
+    if (_dragOffsetDx >= swipeTriggerThreshold ||
+        velocity > swipeVelocityThreshold) {
       HapticFeedback.mediumImpact();
       _startSwipeOutAnimation(isRight: true);
-    } else if (_dragOffsetDx <= -swipeTriggerThreshold || velocity < -420.0) {
+    } else if (_dragOffsetDx <= -swipeTriggerThreshold ||
+        velocity < -swipeVelocityThreshold) {
       HapticFeedback.lightImpact();
       _startSwipeOutAnimation(isRight: false);
     } else {
-      setState(() => _dragOffsetDx = 0.0);
+      _startSnapBackAnimation();
     }
   }
 
+  void _handleHorizontalDragCancel() {
+    if (_isVerticalInteractionActive ||
+        _genieDragNotifier.value.isAnimatingSwipeOut) {
+      return;
+    }
+    _startSnapBackAnimation();
+  }
+
+  void _handleVerticalDragStart(DragStartDetails details) {
+    if (_isHorizontalInteractionActive ||
+        _isAnimatingVerticalOut ||
+        widget.viewModel.currentDeckPlace == null) {
+      return;
+    }
+    if (_isAnimatingVerticalSnapBack) {
+      _verticalSnapBackController.stop();
+      _isAnimatingVerticalSnapBack = false;
+    }
+    _isDraggingVertically = true;
+  }
+
+  void _handleVerticalDragUpdate(DragUpdateDetails details) {
+    if (_isHorizontalInteractionActive ||
+        _isAnimatingVerticalOut ||
+        widget.viewModel.currentDeckPlace == null) {
+      return;
+    }
+    if (_isAnimatingVerticalSnapBack) {
+      _verticalSnapBackController.stop();
+      _isAnimatingVerticalSnapBack = false;
+    }
+    _isDraggingVertically = true;
+
+    final double deltaDy = widget.viewModel.hasMultipleRemainingDeckPlaces
+        ? details.delta.dy
+        : details.delta.dy * 0.22;
+    _verticalDragOffsetNotifier.value =
+        (_verticalDragOffsetNotifier.value + deltaDy).clamp(-420.0, 420.0);
+  }
+
+  void _handleVerticalDragEnd(DragEndDetails details) {
+    _isDraggingVertically = false;
+    if (_isHorizontalInteractionActive || _isAnimatingVerticalOut) return;
+    if (widget.viewModel.currentDeckPlace == null ||
+        !widget.viewModel.hasMultipleRemainingDeckPlaces) {
+      _startVerticalSnapBack();
+      return;
+    }
+
+    final double dy = _verticalDragOffsetNotifier.value;
+    final double velocity = details.primaryVelocity ?? 0.0;
+    final bool triggeredUp = dy <= -verticalSwipeTriggerThreshold ||
+        velocity < -verticalSwipeVelocityThreshold;
+    final bool triggeredDown = dy >= verticalSwipeTriggerThreshold ||
+        velocity > verticalSwipeVelocityThreshold;
+
+    if (triggeredUp) {
+      HapticFeedback.selectionClick();
+      _startVerticalSlideOut(moveToNext: true);
+    } else if (triggeredDown) {
+      HapticFeedback.selectionClick();
+      _startVerticalSlideOut(moveToNext: false);
+    } else {
+      _startVerticalSnapBack();
+    }
+  }
+
+  void _handleVerticalDragCancel() {
+    _isDraggingVertically = false;
+    if (_isAnimatingVerticalOut) return;
+    _startVerticalSnapBack();
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (_isHorizontalInteractionActive ||
+        _isVerticalInteractionActive ||
+        _isPointerScrollDebounced ||
+        !widget.viewModel.hasMultipleRemainingDeckPlaces) {
+      return;
+    }
+    final double scrollDy = event.scrollDelta.dy;
+    if (scrollDy.abs() <= 24.0) return;
+
+    _isPointerScrollDebounced = true;
+    _pointerScrollDebounceTimer?.cancel();
+    _pointerScrollDebounceTimer = Timer(pointerScrollDebounce, () {
+      _isPointerScrollDebounced = false;
+    });
+
+    HapticFeedback.selectionClick();
+    _startVerticalSlideOut(moveToNext: scrollDy > 0);
+  }
+
   void _handleCardTap() {
-    if (_isAnimatingSwipeOut || widget.viewModel.currentDeckPlace == null) {
+    final GenieDragSnapshot current = _genieDragNotifier.value;
+    if (current.isAnimatingSwipeOut ||
+        current.isAnimatingSnapBack ||
+        _isVerticalInteractionActive ||
+        widget.viewModel.currentDeckPlace == null) {
       return;
     }
     HapticFeedback.selectionClick();
     widget.viewModel.cycleCurrentPlacePhoto();
   }
 
-  Color _buildCardBorderColor(double normalizedDrag) {
-    if (normalizedDrag > 0.01) {
-      return Color.lerp(
-        Colors.white.withValues(alpha: 0.30),
-        BeenHereColors.verifiedEmerald,
-        (normalizedDrag * 1.4).clamp(0.0, 1.0),
-      )!;
+  Future<void> _showPlaceSummarySheet(
+    BuildContext context,
+    SwipeDeckPlaceItem place,
+  ) async {
+    final GenieDragSnapshot current = _genieDragNotifier.value;
+    if (current.isAnimatingSwipeOut ||
+        current.isAnimatingSnapBack ||
+        _isVerticalInteractionActive ||
+        (!place.hasShortSummary &&
+            !place.hasAiOverviewSummary &&
+            !widget.viewModel.isPlaceAiOverviewRemoteEnabled)) {
+      return;
     }
-    if (normalizedDrag < -0.01) {
-      return Color.lerp(
-        Colors.white.withValues(alpha: 0.30),
-        swipeLeftShadowColor,
-        ((-normalizedDrag) * 1.4).clamp(0.0, 1.0),
-      )!;
-    }
-    return Colors.white.withValues(alpha: 0.30);
-  }
-
-  List<BoxShadow> _buildCardBoxShadows(
-    double normalizedDrag,
-    double dragProgress,
-  ) {
-    if (normalizedDrag.abs() > 0.01) {
-      final Color directionalColor = normalizedDrag > 0
-          ? BeenHereColors.verifiedEmerald
-          : swipeLeftShadowColor;
-      final double alpha = (0.28 + 0.47 * dragProgress).clamp(0.0, 0.78);
-      final double blurRadius = 24.0 + 28.0 * dragProgress;
-      final double spreadRadius = 2.0 + 8.0 * dragProgress;
-
-      return <BoxShadow>[
-        BoxShadow(
-          color: directionalColor.withValues(alpha: alpha),
-          blurRadius: blurRadius,
-          spreadRadius: spreadRadius,
-          offset: const Offset(0, 10),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.32),
-          blurRadius: 16,
-          offset: const Offset(0, 8),
-        ),
-      ];
-    }
-
-    return <BoxShadow>[
-      BoxShadow(
-        color: Colors.black.withValues(alpha: 0.35),
-        blurRadius: 18,
-        offset: const Offset(0, 8),
-      ),
-    ];
-  }
-
-  void _showMultiSelectFilterSheet(BuildContext context) {
     HapticFeedback.selectionClick();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: BeenHereColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return _SwipePlaceSummarySheetContent(
+          viewModel: widget.viewModel,
+          place: place,
+          onClose: () => Navigator.of(sheetContext).pop(),
+        );
+      },
+    );
+  }
+
+  Future<void> _showRouteSettingsSheet(
+    BuildContext context, {
+    int initialTabIndex = 0,
+  }) async {
+    HapticFeedback.selectionClick();
+    final vm = widget.viewModel;
+    final initialCountryCodes = Set<String>.from(
+      vm.effectiveSelectedCountryCodes,
+    );
+    final initialCityKeys = Set<String>.from(vm.selectedCityKeys);
+    bool switchedToPrivateTours = false;
+
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: false,
+        useRootNavigator: true,
+        backgroundColor: BeenHereColors.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.zero,
+        ),
+        builder: (sheetContext) {
+          return _RouteSettingsSheetContent(
+            viewModel: vm,
+            initialTabIndex: initialTabIndex,
+            onApply: () => Navigator.of(sheetContext).pop(),
+            onClose: () => Navigator.of(sheetContext).pop(),
+            onOpenPrivateTours: () {
+              switchedToPrivateTours = true;
+              Navigator.of(sheetContext).pop();
+              vm.openPrivateToursRedirect();
+            },
+          );
+        },
+      );
+    } finally {
+      vm.clearManualLocationSearch();
+    }
+
+    if (!mounted || switchedToPrivateTours) return;
+
+    final currentCountryCodes = vm.effectiveSelectedCountryCodes;
+    final currentCityKeys = vm.selectedCityKeys;
+    final locationsChanged =
+        !setEquals(initialCountryCodes, currentCountryCodes) ||
+            !setEquals(initialCityKeys, currentCityKeys);
+
+    if (!locationsChanged) {
+      return;
+    }
+
+    final affectedCount = vm.countAffectedSwipedPlacesForRemovedLocations(
+      previousCountryCodes: initialCountryCodes,
+      previousCityKeys: initialCityKeys,
+    );
+
+    if (affectedCount == 0) {
+      if (vm.isSwipeDeckRemoteEnabled) {
+        unawaited(vm.loadSwipeDeckPlaces());
+      }
+      return;
+    }
+
+    if (!context.mounted) return;
+    HapticFeedback.mediumImpact();
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        final isDark = BeenHereThemeController.instance.isDark;
+        final warningAccent =
+            isDark ? const Color(0xFFFFCA28) : const Color(0xFFD97706);
+        final dangerBg =
+            isDark ? const Color(0xFFE57373) : const Color(0xFFC62828);
+
+        return AlertDialog(
+          key: const ValueKey<String>(
+            'route-settings-location-change-warning',
+          ),
+          backgroundColor: BeenHereColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: BeenHereColors.borderSubtle),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+          contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          title: Row(
+            children: [
+              PhosphorIcon(
+                PhosphorIcons.warning(PhosphorIconsStyle.duotone),
+                size: 22,
+                color: warningAccent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Konum Değişikliği',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: BeenHereColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            'Kaldırdığınız konuma ait $affectedCount mekan seçiminiz (sağa/sola kaydırılan) listeden çıkarılacak. Diğer konumlardaki seçimleriniz korunacaktır. Devam etmek istiyor musunuz?',
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              color: BeenHereColors.textSecondary,
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey<String>(
+                'route-settings-location-warning-cancel',
+              ),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                vm.restoreLocationSelectionSnapshot(
+                  countryCodes: initialCountryCodes,
+                  cityKeys: initialCityKeys,
+                );
+              },
+              child: Text(
+                'Vazgeç',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: BeenHereColors.textSecondary,
+                ),
+              ),
+            ),
+            FilledButton(
+              key: const ValueKey<String>(
+                'route-settings-location-warning-confirm',
+              ),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                vm.pruneSwipedPlacesForCurrentLocations(
+                  previousCountryCodes: initialCountryCodes,
+                  previousCityKeys: initialCityKeys,
+                );
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: dangerBg,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text(
+                'Devam Et',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showTravelerFilterSheet(BuildContext context) {
+    HapticFeedback.selectionClick();
+    if (widget.viewModel.isSwipeDeckRemoteEnabled) {
+      unawaited(widget.viewModel.ensureDeckTravelersLoaded());
+    }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -898,8 +1392,16 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           listenable: widget.viewModel,
           builder: (ctx, _) {
             final vm = widget.viewModel;
+            final isLocal = vm.deckTravelerScope == DeckTravelerScope.local;
+            final displayed = vm.displayedDeckTravelers;
+            final scopeSubtitle = isLocal
+                ? (vm.selectedLocalCountriesLabel.isNotEmpty
+                    ? '${vm.selectedLocalCountriesLabel} yerel gezginleri'
+                    : 'Tüm yerel gezginler')
+                : 'Dünya genelinden tüm doğrulanmış gezginler';
+
             return SafeArea(
-              key: const ValueKey<String>('swipe-deck-filter-sheet'),
+              key: const ValueKey<String>('swipe-deck-traveler-sheet'),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
@@ -910,11 +1412,14 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // Üst Başlık & Temizle
                       Row(
                         children: [
                           Expanded(
                             child: Text(
-                              'Kategori, Gezgin, Tur Şirketi Seçimi',
+                              'Gezgin Seçimi',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
@@ -924,186 +1429,338 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                           ),
                           TextButton(
                             key: const ValueKey<String>(
-                              'swipe-deck-back-to-modes-button',
+                              'traveler-sheet-clear-button',
                             ),
-                            onPressed: () {
-                              Navigator.of(sheetContext).pop();
-                              vm.backToCreationModeSelection();
-                            },
-                            child: const Text('Mod Seçimi'),
-                          ),
-                          TextButton(
-                            key: const ValueKey<String>(
-                              'filter-sheet-reset-button',
-                            ),
-                            onPressed: vm.resetDeckFilters,
-                            child: const Text('Sıfırla'),
+                            onPressed: vm.activeDeckTravelers.isNotEmpty
+                                ? () {
+                                    HapticFeedback.lightImpact();
+                                    vm.clearDeckTravelerFilters();
+                                  }
+                                : null,
+                            child: const Text('Temizle'),
                           ),
                         ],
                       ),
-                      Flexible(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.only(top: 4, bottom: 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Filtreler çoklu şekilde seçilebilir. İstisna olarak tur şirketleri seçilirse özel yönlendirme ekranına geçilir.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: BeenHereColors.textSecondary,
-                                  height: 1.35,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
 
-                              // 1. Rota Kaynak Modları (Çoklu Seçim + Özel Turlar İstisnası)
-                              Text(
-                                'Rota Kaynakları & Tur Şirketleri',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: BeenHereColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  _FilterToggleChip(
-                                    chipKey: const ValueKey<String>(
-                                      'filter-source-original',
-                                    ),
-                                    label: 'Özgün Rota',
-                                    isSelected:
-                                        vm.activeDeckSourceModes.contains(
-                                      RouteDeckSourceMode.originalRoute,
-                                    ),
-                                    accentColor: BeenHereColors.verifiedEmerald,
-                                    onTap: () => vm.toggleDeckSourceMode(
-                                      RouteDeckSourceMode.originalRoute,
-                                    ),
-                                  ),
-                                  _FilterToggleChip(
-                                    chipKey: const ValueKey<String>(
-                                      'filter-source-traveler',
-                                    ),
-                                    label: 'Gezgin Rotaları',
-                                    isSelected:
-                                        vm.activeDeckSourceModes.contains(
-                                      RouteDeckSourceMode.travelerRoutes,
-                                    ),
-                                    accentColor: BeenHereColors.primaryCompass,
-                                    onTap: () => vm.toggleDeckSourceMode(
-                                      RouteDeckSourceMode.travelerRoutes,
-                                    ),
-                                  ),
-                                  _FilterToggleChip(
-                                    chipKey: const ValueKey<String>(
-                                      'filter-source-private-tours',
-                                    ),
-                                    label: 'Özel Turlar (Tur Şirketleri) ↗',
-                                    isSelected: false,
-                                    accentColor: BeenHereColors.goldLeague,
-                                    onTap: () {
-                                      Navigator.of(sheetContext).pop();
-                                      vm.openPrivateToursRedirect();
-                                    },
-                                  ),
-                                ],
-                              ),
+                      const SizedBox(height: 6),
 
-                              const SizedBox(height: 14),
-
-                              // 2. Kategoriler (Çoklu Seçim)
-                              Text(
-                                'Kategoriler (Çoklu Seçim)',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: BeenHereColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final category in RouteBuilderViewModel
-                                      .availableDeckCategories)
-                                    _FilterToggleChip(
-                                      chipKey: ValueKey<String>(
-                                        'filter-category-$category',
-                                      ),
-                                      label: category,
-                                      isSelected: vm.activeDeckCategories
-                                          .contains(category),
-                                      accentColor:
-                                          BeenHereColors.verifiedEmerald,
-                                      onTap: () => vm.toggleDeckCategoryFilter(
-                                        category,
-                                      ),
-                                    ),
-                                ],
-                              ),
-
-                              const SizedBox(height: 14),
-
-                              // 3. Gezginler (Çoklu Seçim)
-                              Text(
-                                'Gezginler (Çoklu Seçim)',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: BeenHereColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final traveler in RouteBuilderViewModel
-                                      .availableDeckTravelers)
-                                    _FilterToggleChip(
-                                      chipKey: ValueKey<String>(
-                                        'filter-traveler-$traveler',
-                                      ),
-                                      label: traveler,
-                                      isSelected: vm.activeDeckTravelers
-                                          .contains(traveler),
-                                      accentColor:
-                                          BeenHereColors.primaryCompass,
-                                      onTap: () => vm.toggleDeckTravelerFilter(
-                                        traveler,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
+                      // 2'li Kapsam Seçici (Varsayılan: Yerel Gezginler)
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: BeenHereColors.background,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: BeenHereColors.borderSubtle,
                           ),
                         ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _TravelerScopeSegmentButton(
+                                buttonKey: const ValueKey<String>(
+                                  'traveler-scope-local',
+                                ),
+                                label: 'Yerel Gezginler',
+                                icon: PhosphorIcons.mapPin(
+                                  PhosphorIconsStyle.duotone,
+                                ),
+                                isSelected: isLocal,
+                                accentColor: BeenHereColors.verifiedEmerald,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  vm.setDeckTravelerScope(
+                                    DeckTravelerScope.local,
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _TravelerScopeSegmentButton(
+                                buttonKey: const ValueKey<String>(
+                                  'traveler-scope-global',
+                                ),
+                                label: 'Global Gezginler',
+                                icon: PhosphorIcons.globeHemisphereWest(
+                                  PhosphorIconsStyle.duotone,
+                                ),
+                                isSelected: !isLocal,
+                                accentColor: BeenHereColors.primaryCompass,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  vm.setDeckTravelerScope(
+                                    DeckTravelerScope.global,
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 8),
+
+                      const SizedBox(height: 10),
+
+                      // Kapsam Alt Bilgisi
+                      Row(
+                        children: [
+                          PhosphorIcon(
+                            isLocal
+                                ? PhosphorIcons.compass(
+                                    PhosphorIconsStyle.duotone,
+                                  )
+                                : PhosphorIcons.globeHemisphereWest(
+                                    PhosphorIconsStyle.duotone,
+                                  ),
+                            size: 15,
+                            color: isLocal
+                                ? BeenHereColors.verifiedEmerald
+                                : BeenHereColors.primaryCompass,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              scopeSubtitle,
+                              key: const ValueKey<String>(
+                                'traveler-scope-subtitle',
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: BeenHereColors.textSecondary,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      // Gezgin Listesi, Yükleniyor, Hata veya Boş Durum Kartı
+                      Flexible(
+                        child: vm.isLoadingDeckTravelers && displayed.isEmpty
+                            ? const Padding(
+                                key: ValueKey<String>(
+                                  'swipe-deck-travelers-loading',
+                                ),
+                                padding: EdgeInsets.symmetric(vertical: 28),
+                                child: Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      SizedBox(
+                                        width: 28,
+                                        height: 28,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.6,
+                                        ),
+                                      ),
+                                      SizedBox(height: 10),
+                                      Text(
+                                        'Gezginler yükleniyor...',
+                                        style: TextStyle(fontSize: 12.5),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            : vm.deckTravelersErrorMessage != null &&
+                                    displayed.isEmpty
+                                ? SingleChildScrollView(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(18),
+                                      decoration: BoxDecoration(
+                                        color: BeenHereColors.background,
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: BeenHereColors.borderSubtle,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          PhosphorIcon(
+                                            PhosphorIcons.warningCircle(
+                                              PhosphorIconsStyle.duotone,
+                                            ),
+                                            size: 32,
+                                            color:
+                                                BeenHereColors.primaryCompass,
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            vm.deckTravelersErrorMessage!,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: BeenHereColors.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          FilledButton.tonal(
+                                            key: const ValueKey<String>(
+                                              'swipe-deck-travelers-retry-button',
+                                            ),
+                                            onPressed: () {
+                                              HapticFeedback.selectionClick();
+                                              unawaited(vm.loadDeckTravelers());
+                                            },
+                                            child: const Text('Tekrar Dene'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : displayed.isEmpty
+                                    ? SingleChildScrollView(
+                                        child: Container(
+                                          padding: const EdgeInsets.all(18),
+                                          decoration: BoxDecoration(
+                                            color: BeenHereColors.background,
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            border: Border.all(
+                                              color:
+                                                  BeenHereColors.borderSubtle,
+                                            ),
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              PhosphorIcon(
+                                                PhosphorIcons
+                                                    .globeHemisphereWest(
+                                                  PhosphorIconsStyle.duotone,
+                                                ),
+                                                size: 34,
+                                                color: BeenHereColors
+                                                    .primaryCompass,
+                                              ),
+                                              const SizedBox(height: 10),
+                                              Text(
+                                                isLocal
+                                                    ? 'Seçili ülkeler için yerel gezgin bulunamadı'
+                                                    : 'Henüz doğrulanmış gezgin bulunamadı',
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: BeenHereColors
+                                                      .textPrimary,
+                                                ),
+                                              ),
+                                              if (isLocal) ...[
+                                                const SizedBox(height: 6),
+                                                Text(
+                                                  'Dünya genelinden tüm doğrulanmış gezginlerin mekanlarını keşfetmek için global gezginlere geçebilirsiniz.',
+                                                  textAlign: TextAlign.center,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: BeenHereColors
+                                                        .textSecondary,
+                                                    height: 1.35,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 12),
+                                                FilledButton.tonal(
+                                                  key: const ValueKey<String>(
+                                                    'traveler-empty-switch-global-button',
+                                                  ),
+                                                  onPressed: () {
+                                                    HapticFeedback
+                                                        .selectionClick();
+                                                    vm.setDeckTravelerScope(
+                                                      DeckTravelerScope.global,
+                                                    );
+                                                  },
+                                                  style: FilledButton.styleFrom(
+                                                    backgroundColor:
+                                                        BeenHereColors
+                                                            .primaryCompass
+                                                            .withValues(
+                                                      alpha: 0.16,
+                                                    ),
+                                                    foregroundColor:
+                                                        BeenHereColors
+                                                            .primaryCompass,
+                                                    shape:
+                                                        RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                        12,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  child: const Text(
+                                                    'Global Gezginleri Göster',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      )
+                                    : ListView.separated(
+                                shrinkWrap: true,
+                                padding: const EdgeInsets.only(bottom: 8),
+                                itemCount: displayed.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (_, idx) {
+                                  final traveler = displayed[idx];
+                                  final isSelected = vm.activeDeckTravelers
+                                      .contains(traveler.displayName);
+                                  return _DeckTravelerOptionCard(
+                                    cardKey: ValueKey<String>(
+                                      'traveler-option-${traveler.id}',
+                                    ),
+                                    traveler: traveler,
+                                    isSelected: isSelected,
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      vm.toggleDeckTravelerFilter(
+                                        traveler.displayName,
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+
+                      const SizedBox(height: 10),
+
+                      // Alt Onay Butonu
                       SizedBox(
                         width: double.infinity,
                         height: 44,
                         child: FilledButton(
                           key: const ValueKey<String>(
-                            'filter-sheet-apply-button',
+                            'traveler-sheet-apply-button',
                           ),
                           onPressed: () => Navigator.of(sheetContext).pop(),
                           style: FilledButton.styleFrom(
-                            backgroundColor: BeenHereColors.primaryCompass,
+                            backgroundColor: BeenHereColors.verifiedEmerald,
                             foregroundColor: Colors.white,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
                           child: Text(
-                            'Filtreleri Uygula (${vm.remainingDeckPlaces.length} Mekan)',
+                            'Gezginleri Uygula (${vm.remainingDeckPlaces.length} Mekan)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w800,
@@ -1125,6 +1782,9 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   void _showManualPlaceSearchSheet(BuildContext context) {
     HapticFeedback.selectionClick();
     String searchQuery = '';
+    if (widget.viewModel.isSwipeDeckRemoteEnabled) {
+      unawaited(widget.viewModel.searchDeckPlacesRemote(''));
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -1190,13 +1850,16 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                             ),
                             onChanged: (val) {
                               setModalState(() => searchQuery = val);
+                              if (vm.isSwipeDeckRemoteEnabled) {
+                                unawaited(vm.searchDeckPlacesRemote(val));
+                              }
                             },
                             style: TextStyle(
                               fontSize: 13.5,
                               color: BeenHereColors.textPrimary,
                             ),
                             decoration: InputDecoration(
-                              hintText: 'Mekan, şehir veya kategori ara...',
+                              hintText: 'Mekan, şehir veya ülke ara...',
                               hintStyle: TextStyle(
                                 fontSize: 13,
                                 color: BeenHereColors.textSecondary,
@@ -1227,100 +1890,192 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                           ),
                           const SizedBox(height: 12),
                           Flexible(
-                            child: ListView.separated(
-                              shrinkWrap: true,
-                              itemCount: results.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 8),
-                              itemBuilder: (_, idx) {
-                                final place = results[idx];
-                                final isAdded = selectedIds.contains(place.id);
-
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: BeenHereColors.background,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: isAdded
-                                          ? BeenHereColors.verifiedEmerald
-                                          : BeenHereColors.borderSubtle,
+                            child: vm.isSwipeDeckRemoteEnabled &&
+                                    vm.isSearchingRemoteDeckPlaces &&
+                                    results.isEmpty
+                                ? const Padding(
+                                    key: ValueKey<String>(
+                                      'manual-search-loading-indicator',
                                     ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
+                                    padding: EdgeInsets.symmetric(vertical: 28),
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.6,
+                                      ),
+                                    ),
+                                  )
+                                : vm.isSwipeDeckRemoteEnabled &&
+                                        vm.remoteManualSearchErrorMessage !=
+                                            null &&
+                                        results.isEmpty
+                                    ? Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 20,
+                                        ),
                                         child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              place.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
+                                              vm.remoteManualSearchErrorMessage!,
+                                              textAlign: TextAlign.center,
                                               style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w800,
-                                                color:
-                                                    BeenHereColors.textPrimary,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${place.formattedLocation} • ${place.formattedCategories}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11.5,
+                                                fontSize: 12.5,
                                                 color: BeenHereColors
                                                     .textSecondary,
                                               ),
                                             ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      FilledButton.tonal(
-                                        key: ValueKey<String>(
-                                          'manual-search-add-${place.id}',
-                                        ),
-                                        onPressed: isAdded
-                                            ? null
-                                            : () {
-                                                HapticFeedback.selectionClick();
-                                                vm.addPlaceToSelectedManually(
-                                                  place,
+                                            const SizedBox(height: 10),
+                                            FilledButton.tonal(
+                                              onPressed: () {
+                                                unawaited(
+                                                  vm.searchDeckPlacesRemote(
+                                                    searchQuery,
+                                                  ),
                                                 );
                                               },
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor: isAdded
-                                              ? BeenHereColors.verifiedEmerald
-                                                  .withValues(alpha: 0.16)
-                                              : BeenHereColors.primaryCompass,
-                                          foregroundColor: isAdded
-                                              ? BeenHereColors.verifiedEmerald
-                                              : Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 6,
-                                          ),
+                                              child: const Text('Tekrar Dene'),
+                                            ),
+                                          ],
                                         ),
-                                        child: Text(
-                                          isAdded ? 'Seçildi ✓' : '+ Ekle',
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w800,
+                                      )
+                                    : results.isEmpty
+                                        ? Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 24,
+                                            ),
+                                            child: Text(
+                                              'Eşleşen mekan bulunamadı.',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: BeenHereColors
+                                                    .textSecondary,
+                                              ),
+                                            ),
+                                          )
+                                        : ListView.separated(
+                                            shrinkWrap: true,
+                                            itemCount: results.length,
+                                            separatorBuilder: (_, _) =>
+                                                const SizedBox(height: 8),
+                                            itemBuilder: (_, idx) {
+                                              final place = results[idx];
+                                              final isAdded =
+                                                  selectedIds.contains(
+                                                place.id,
+                                              );
+
+                                              return Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 12,
+                                                  vertical: 10,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: BeenHereColors
+                                                      .background,
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                  border: Border.all(
+                                                    color: isAdded
+                                                        ? BeenHereColors
+                                                            .verifiedEmerald
+                                                        : BeenHereColors
+                                                            .borderSubtle,
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          Text(
+                                                            place.name,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 14,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color: BeenHereColors
+                                                                  .textPrimary,
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 2,
+                                                          ),
+                                                          Text(
+                                                            '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 11.5,
+                                                              color: BeenHereColors
+                                                                  .textSecondary,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    FilledButton.tonal(
+                                                      key: ValueKey<String>(
+                                                        'manual-search-add-${place.id}',
+                                                      ),
+                                                      onPressed: isAdded
+                                                          ? null
+                                                          : () {
+                                                              HapticFeedback
+                                                                  .selectionClick();
+                                                              vm.addPlaceToSelectedManually(
+                                                                place,
+                                                              );
+                                                            },
+                                                      style: FilledButton
+                                                          .styleFrom(
+                                                        backgroundColor: isAdded
+                                                            ? BeenHereColors
+                                                                .verifiedEmerald
+                                                                .withValues(
+                                                                alpha: 0.16,
+                                                              )
+                                                            : BeenHereColors
+                                                                .primaryCompass,
+                                                        foregroundColor: isAdded
+                                                            ? BeenHereColors
+                                                                .verifiedEmerald
+                                                            : Colors.white,
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 10,
+                                                          vertical: 6,
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        isAdded
+                                                            ? 'Seçildi ✓'
+                                                            : '+ Ekle',
+                                                        style: const TextStyle(
+                                                          fontSize: 11.5,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            },
                                           ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
                           ),
                         ],
                       ),
@@ -1430,7 +2185,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                                           ),
                                         ),
                                         Text(
-                                          place.formattedLocation,
+                                          '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -1583,7 +2338,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                                           ),
                                         ),
                                         Text(
-                                          place.formattedLocation,
+                                          '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -1624,615 +2379,532 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     );
   }
 
-  void _showRoutePreviewSheet(BuildContext context) {
-    HapticFeedback.mediumImpact();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: BeenHereColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        return ListenableBuilder(
-          listenable: widget.viewModel,
-          builder: (ctx, _) {
-            final vm = widget.viewModel;
-            final selected = vm.selectedDeckPlaces;
-
-            return SafeArea(
-              key: const ValueKey<String>('swipe-deck-route-preview-sheet'),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Rota Önizlemesi (Sonraki Adım)',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: BeenHereColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.of(sheetContext).pop(),
-                            icon: Icon(
-                              Icons.close_rounded,
-                              color: BeenHereColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: BeenHereColors.background,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: BeenHereColors.borderSubtle,
-                          ),
-                        ),
-                        child: Text(
-                          '${vm.totalSelectedCountryCount} Ülke, ${vm.totalSelectedCityCount} Şehir • ${vm.formattedDateSummary} • ${vm.formattedBudgetSummary} • ${vm.totalTravelersCount} Gezgin',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: BeenHereColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Rotadaki Seçili Duraklar (${selected.length})',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: BeenHereColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      if (selected.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(
-                            'Henüz mekan seçmediniz. Kartları sağa kaydırarak veya elle arama yaparak rotanıza durak ekleyebilirsiniz.',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: BeenHereColors.textSecondary,
-                            ),
-                          ),
-                        )
-                      else
-                        Flexible(
-                          child: ListView.separated(
-                            shrinkWrap: true,
-                            itemCount: selected.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (_, idx) {
-                              final place = selected[idx];
-                              return Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: BeenHereColors.background,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: BeenHereColors.borderSubtle,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: BeenHereColors.verifiedEmerald
-                                            .withValues(alpha: 0.16),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        'Durak ${idx + 1}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: BeenHereColors.verifiedEmerald,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            place.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w800,
-                                              color: BeenHereColors.textPrimary,
-                                            ),
-                                          ),
-                                          Text(
-                                            '${place.formattedLocation} • ${place.formattedCategories}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color:
-                                                  BeenHereColors.textSecondary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        height: 46,
-                        child: FilledButton(
-                          key: const ValueKey<String>(
-                            'route-preview-confirm-button',
-                          ),
-                          onPressed: () => Navigator.of(sheetContext).pop(),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: BeenHereColors.verifiedEmerald,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: const Text(
-                            'Rota Taslağını Onayla',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final vm = widget.viewModel;
-    final remaining = vm.remainingDeckPlaces;
-    final currentPlace = remaining.isEmpty ? null : remaining.first;
-    final nextPlace = remaining.length > 1 ? remaining[1] : null;
+    final currentPlace = vm.currentDeckPlace;
+    final PlaceAiOverview? cachedAiOverview =
+        currentPlace != null ? vm.aiOverviewForPlace(currentPlace.id) : null;
+    final String? cardPreviewSummary = currentPlace?.resolvePreviewSummary(
+      cachedAiSummary:
+          (cachedAiOverview != null && cachedAiOverview.available)
+              ? cachedAiOverview.summary
+              : null,
+    );
+    final bool hasCardPreviewSummary =
+        cardPreviewSummary != null && cardPreviewSummary.isNotEmpty;
+    final String compactCardPreviewSummary = hasCardPreviewSummary
+        ? SwipeDeckPlaceItem.truncateSummary(cardPreviewSummary)
+        : '';
+    final bool isCardPreviewTruncated = hasCardPreviewSummary &&
+        SwipeDeckPlaceItem.isSummaryTruncated(cardPreviewSummary);
 
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final double bottomMenuBaseHeight = bottomSafe > 0 ? bottomSafe : 68.0;
     final double bottomContentOffset = bottomMenuBaseHeight + 22.0;
 
-    final double normalizedDrag =
-        (_dragOffsetDx / maxSwipeDragDistance).clamp(-1.0, 1.0);
-    final double dragProgress = normalizedDrag.abs();
-    final double tiltAngleRadians = normalizedDrag * maxSwipeTiltAngleRadians;
-    final bool isSwiping = _dragOffsetDx.abs() > 2.0 || _isAnimatingSwipeOut;
+    // Aktif kart gövdesi RepaintBoundary içinde GPU dokusu olarak önbelleklenir;
+    // sürükleme boyunca yeniden build veya yeniden rasterize edilmez.
+    final Widget primaryCardSurface = RepaintBoundary(
+      child: Container(
+        key: const ValueKey<String>('swipe-deck-card-surface'),
+        decoration: const BoxDecoration(
+          color: Color(0xFF0E1520),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. ARKA PLAN: MEKAN FOTOĞRAF GALERİSİ & GEÇİŞLİ BUZLANMA
+            if (currentPlace != null)
+              _PlaceGalleryBackdrop(
+                place: currentPlace,
+                photoIndex: vm.currentPhotoIndex,
+                isPrimaryCard: true,
+              )
+            else if (vm.isLoadingSwipeDeck && vm.remainingDeckPlaces.isEmpty)
+              const _LoadingDeckStateBody()
+            else if (vm.swipeDeckErrorMessage != null &&
+                vm.remainingDeckPlaces.isEmpty)
+              _ErrorDeckStateBody(
+                message: vm.swipeDeckErrorMessage!,
+                onRetry: () {
+                  HapticFeedback.selectionClick();
+                  unawaited(vm.retryLoadSwipeDeck());
+                },
+              )
+            else if (vm.isSwipeDeckRemoteEnabled &&
+                !vm.hasSelectedCityForDeck &&
+                vm.remainingDeckPlaces.isEmpty)
+              _SelectCityDeckPromptBody(
+                onSelectCity: () => _showRouteSettingsSheet(context),
+              )
+            else
+              _EmptyDeckStateBody(
+                viewModel: vm,
+                onOpenFilters: () => _showRouteSettingsSheet(context),
+              ),
 
-    final double rightProgress = normalizedDrag > 0 ? normalizedDrag : 0.0;
-    final double leftProgress = normalizedDrag < 0 ? -normalizedDrag : 0.0;
+            // Ortadaki dokunma alanı (Fotoğraf geçişi için)
+            if (currentPlace != null)
+              const Positioned.fill(
+                key: ValueKey<String>('swipe-card-photo-tap-area'),
+                child: ColoredBox(color: Colors.transparent),
+              ),
 
-    // Kart alanı yanlardan, üstten ve alttan sıfır boşlukla tam ekran genişler
-    return SizedBox.expand(
-      child: Stack(
-        clipBehavior: Clip.none,
-        fit: StackFit.expand,
-        children: [
-          // ===================================================================
-          // KATMAN 0 (EN ALT): SIRADAKİ MEKAN ÖNİZLEME KARTI
-          // Üstteki kart sağa/sola çekilirken alttan hangi mekanın geleceği gözükür.
-          // ===================================================================
-          if (nextPlace != null && isSwiping)
-            IgnorePointer(
-              child: Opacity(
-                key: const ValueKey<String>('swipe-deck-next-card-opacity'),
-                opacity: (0.35 + 0.65 * dragProgress).clamp(0.0, 1.0),
-                child: Transform.scale(
-                  key: const ValueKey<String>('swipe-deck-next-card-scale'),
-                  scale: 0.96 + (0.04 * dragProgress),
-                  child: Container(
-                    key: const ValueKey<String>('swipe-deck-next-card'),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E1520),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.22),
-                        width: 1.2,
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        _PlaceGalleryBackdrop(
-                          place: nextPlace,
-                          photoIndex: 0,
-                        ),
-                        Positioned(
-                          top: 8,
-                          left: 16,
-                          right: 16,
-                          child: Row(
-                            children: [
-                              for (int i = 0;
-                                  i < nextPlace.photoUrls.length;
-                                  i++) ...[
-                                Expanded(
-                                  child: Container(
-                                    height: 3.5,
-                                    decoration: BoxDecoration(
-                                      color: i == 0
-                                          ? Colors.white
-                                          : Colors.white.withValues(
-                                              alpha: 0.30,
-                                            ),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                  ),
-                                ),
-                                if (i < nextPlace.photoUrls.length - 1)
-                                  const SizedBox(width: 5),
-                              ],
-                            ],
+            // 2. ÜST FOTOĞRAF SEGMENT GÖSTERGESİ
+            if (currentPlace != null)
+              Positioned(
+                top: 8,
+                left: 16,
+                right: 16,
+                child: Row(
+                  children: [
+                    for (int i = 0; i < currentPlace.photoUrls.length; i++) ...[
+                      Expanded(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          height: 3.5,
+                          decoration: BoxDecoration(
+                            color: i == vm.currentPhotoIndex
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.30),
+                            borderRadius: BorderRadius.circular(4),
                           ),
                         ),
-                        Positioned(
-                          left: 72,
-                          right: 72,
-                          bottom: bottomContentOffset,
+                      ),
+                      if (i < currentPlace.photoUrls.length - 1)
+                        const SizedBox(width: 5),
+                    ],
+                  ],
+                ),
+              ),
+
+            // 3. ALT ORTA: Ortalanmış 2 Satırlı Mekan Kimliği (Mekan Adı + Ülke, Şehir)
+            // (Buzlu alt menü şeridinin hemen üstünde konumlanır)
+            if (currentPlace != null)
+              Positioned(
+                left: 72,
+                right: 72,
+                bottom: bottomContentOffset,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 1. Satır: Mekan Adı (Örn: Big Ben)
+                    Text(
+                      currentPlace.name,
+                      key: const ValueKey<String>('swipe-card-place-title'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.4,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black87,
+                            offset: Offset(0, 2),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    // 2. Satır: Ülke, Şehir (Örn: İngiltere, Londra)
+                    Text(
+                      currentPlace.formattedLocation,
+                      key: const ValueKey<String>('swipe-card-place-location'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black87,
+                            offset: Offset(0, 1),
+                            blurRadius: 4,
+                          ),
+                        ],
+                      ),
+                    ),
+                    // 3. Satır (Opsiyonel): AI Bakışı / short_summary Önizlemesi veya AI Bakışı Tetikleyici
+                    if (hasCardPreviewSummary) ...[
+                      const SizedBox(height: 6),
+                      GestureDetector(
+                        key: const ValueKey<String>(
+                          'swipe-card-place-short-summary-tap',
+                        ),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _showPlaceSummarySheet(
+                          context,
+                          currentPlace,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                nextPlace.name,
+                                compactCardPreviewSummary,
                                 key: const ValueKey<String>(
-                                  'swipe-next-card-place-title',
+                                  'swipe-card-place-short-summary',
                                 ),
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                  letterSpacing: -0.4,
-                                  shadows: [
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.32,
+                                  color: Colors.white.withValues(alpha: 0.92),
+                                  shadows: const [
                                     Shadow(
-                                      color: Colors.black87,
-                                      offset: Offset(0, 2),
-                                      blurRadius: 6,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                nextPlace.formattedLocation,
-                                key: const ValueKey<String>(
-                                  'swipe-next-card-place-location',
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  shadows: [
-                                    Shadow(
-                                      color: Colors.black87,
+                                      color: Color(0xCC000000),
                                       offset: Offset(0, 1),
                                       blurRadius: 4,
                                     ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                nextPlace.formattedCategories,
-                                key: const ValueKey<String>(
-                                  'swipe-next-card-place-categories',
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Colors.white.withValues(alpha: 0.80),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-          // ===================================================================
-          // KATMAN 1 (ORTA): TİNDER TARZI TUTUP ÇEKİLEN AKTİF MEKAN KARTI
-          // ===================================================================
-          FadeTransition(
-            key: const ValueKey<String>('swipe-deck-card-fade'),
-            opacity: _incomingCardOpacity,
-            child: GestureDetector(
-              key: const ValueKey<String>('swipe-deck-stage-card'),
-              behavior: HitTestBehavior.opaque,
-              onTap: _handleCardTap,
-              onHorizontalDragUpdate: _handleHorizontalDragUpdate,
-              onHorizontalDragEnd: _handleHorizontalDragEnd,
-              child: Transform.translate(
-                key: const ValueKey<String>('swipe-deck-card-translate'),
-                offset: Offset(_dragOffsetDx, 0.0),
-                child: Transform.rotate(
-                  key: const ValueKey<String>('swipe-deck-card-rotation'),
-                  angle: tiltAngleRadians,
-                  alignment: Alignment.center,
-                  child: Container(
-                    key: const ValueKey<String>(
-                      'swipe-deck-card-surface',
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E1520),
-                      borderRadius: isSwiping
-                          ? BorderRadius.circular(24)
-                          : BorderRadius.zero,
-                      border: isSwiping
-                          ? Border.all(
-                              color: _buildCardBorderColor(normalizedDrag),
-                              width: 1.6,
-                            )
-                          : null,
-                      boxShadow: _buildCardBoxShadows(
-                        normalizedDrag,
-                        dragProgress,
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // 1. ARKA PLAN: MEKAN FOTOĞRAF GALERİSİ & GEÇİŞLİ BUZLANMA
-                        if (currentPlace != null)
-                          _PlaceGalleryBackdrop(
-                            place: currentPlace,
-                            photoIndex: vm.currentPhotoIndex,
-                            isPrimaryCard: true,
-                          )
-                        else
-                          _EmptyDeckStateBody(
-                            viewModel: vm,
-                            onOpenFilters: () =>
-                                _showMultiSelectFilterSheet(context),
-                          ),
-
-                        // Ortadaki dokunma alanı (Fotoğraf geçişi için)
-                        if (currentPlace != null)
-                          const Positioned.fill(
-                            key: ValueKey<String>(
-                              'swipe-card-photo-tap-area',
-                            ),
-                            child: ColoredBox(color: Colors.transparent),
-                          ),
-
-                        // 2. ÜST FOTOĞRAF SEGMENT GÖSTERGESİ
-                        if (currentPlace != null)
-                          Positioned(
-                            top: 8,
-                            left: 16,
-                            right: 16,
-                            child: Row(
-                              children: [
-                                for (int i = 0;
-                                    i < currentPlace.photoUrls.length;
-                                    i++) ...[
-                                  Expanded(
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 180,
-                                      ),
-                                      height: 3.5,
-                                      decoration: BoxDecoration(
-                                        color: i == vm.currentPhotoIndex
-                                            ? Colors.white
-                                            : Colors.white.withValues(
-                                                alpha: 0.30,
-                                              ),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                    ),
-                                  ),
-                                  if (i < currentPlace.photoUrls.length - 1)
-                                    const SizedBox(width: 5),
-                                ],
-                              ],
-                            ),
-                          ),
-
-                        // 3. SAĞA ÇEKİLİRKEN KARTIN SOL ÜSTÜNDE BÜYÜK YEŞİL TİK İKONU (Arka plansız & Tailwind Ping animasyonlu)
-                        if (_dragOffsetDx > 2.0 && currentPlace != null)
-                          Positioned(
-                            top: 22,
-                            left: 20,
-                            child: _SwipePingActionIcon(
-                              key: const ValueKey<String>(
-                                'swipe-card-right-check-icon',
-                              ),
-                              icon: PhosphorIcons.check(
-                                PhosphorIconsStyle.bold,
-                              ),
-                              color: BeenHereColors.verifiedEmerald,
-                              progress: rightProgress,
-                              pingAnimation: _iconPingController,
-                            ),
-                          ),
-
-                        // 4. SOLA ÇEKİLİRKEN KARTIN SAĞ ÜSTÜNDE BÜYÜK KIRMIZI X İKONU (Arka plansız & Tailwind Ping animasyonlu)
-                        if (_dragOffsetDx < -2.0 && currentPlace != null)
-                          Positioned(
-                            top: 22,
-                            right: 20,
-                            child: _SwipePingActionIcon(
-                              key: const ValueKey<String>(
-                                'swipe-card-left-x-icon',
-                              ),
-                              icon: PhosphorIcons.x(
-                                PhosphorIconsStyle.bold,
-                              ),
-                              color: swipeLeftShadowColor,
-                              progress: leftProgress,
-                              pingAnimation: _iconPingController,
-                            ),
-                          ),
-
-                        // 5. ALT ORTA: Ortalanmış 3 Satırlı Mekan Kimliği
-                        // (Buzlu alt menü şeridinin hemen üstünde konumlanır)
-                        if (currentPlace != null)
-                          Positioned(
-                            left: 72,
-                            right: 72,
-                            bottom: bottomContentOffset,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  key: const ValueKey<String>(
-                                    'swipe-card-photo-indicator',
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.48),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.16),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'Fotoğraf ${vm.currentPhotoIndex + 1}/${currentPlace.photoUrls.length} • ${currentPlace.photoCaptions[vm.currentPhotoIndex % currentPlace.photoCaptions.length]}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white70,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                // 1. Satır: Mekan Adı (Örn: Big Ben)
+                              if (isCardPreviewTruncated) ...[
+                                const SizedBox(height: 2),
                                 Text(
-                                  currentPlace.name,
+                                  'Devamını gör',
                                   key: const ValueKey<String>(
-                                    'swipe-card-place-title',
+                                    'swipe-card-place-short-summary-more',
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                    letterSpacing: -0.4,
-                                    shadows: [
-                                      Shadow(
-                                        color: Colors.black87,
-                                        offset: Offset(0, 2),
-                                        blurRadius: 6,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                // 2. Satır: Ülke, Şehir (Örn: İngiltere, Londra)
-                                Text(
-                                  currentPlace.formattedLocation,
-                                  key: const ValueKey<String>(
-                                    'swipe-card-place-location',
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 14,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
                                     fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                    shadows: [
+                                    letterSpacing: 0.1,
+                                    color: Colors.white.withValues(alpha: 0.78),
+                                    shadows: const [
                                       Shadow(
-                                        color: Colors.black87,
+                                        color: Color(0xCC000000),
                                         offset: Offset(0, 1),
                                         blurRadius: 4,
                                       ),
                                     ],
                                   ),
                                 ),
-                                const SizedBox(height: 3),
-                                // 3. Satır: Kategoriler (Örn: Tarihi Yapı, Simge Yapı)
-                                Text(
-                                  currentPlace.formattedCategories,
-                                  key: const ValueKey<String>(
-                                    'swipe-card-place-categories',
-                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ] else if (vm.isPlaceAiOverviewRemoteEnabled) ...[
+                      const SizedBox(height: 6),
+                      GestureDetector(
+                        key: const ValueKey<String>(
+                          'swipe-card-place-ai-trigger-pill',
+                        ),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _showPlaceSummarySheet(
+                          context,
+                          currentPlace,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.36),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.24),
+                              width: 0.9,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              PhosphorIcon(
+                                PhosphorIcons.sparkle(PhosphorIconsStyle.fill),
+                                size: 12,
+                                color: BeenHereColors.secondaryAmber,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  'AI Bakışı',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: Colors.white.withValues(alpha: 0.80),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white.withValues(alpha: 0.94),
+                                    shadows: const [
+                                      Shadow(
+                                        color: Color(0xCC000000),
+                                        offset: Offset(0, 1),
+                                        blurRadius: 3,
+                                      ),
+                                    ],
                                   ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    final Widget topFilterControlsChild = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          key: const ValueKey<String>('route-swipe-deck-unified-header'),
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            _GlassSquareControlButton(
+              buttonKey: const ValueKey<String>('swipe-deck-filter-button'),
+              tooltip: 'Mekan Filtresi',
+              icon: PhosphorIcons.slidersHorizontal(PhosphorIconsStyle.bold),
+              onTap: () => _showRouteSettingsSheet(context),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                key: const ValueKey<String>('swipe-deck-unified-header-tap'),
+                onTap: () => _showRouteSettingsSheet(context),
+                behavior: HitTestBehavior.opaque,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            vm.swipeDeckHeaderTitleLabel,
+                            key: const ValueKey<String>(
+                              'swipe-deck-header-cities',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(
+                                  color: Color(0xB3000000),
+                                  offset: Offset(0, 1),
+                                  blurRadius: 4,
                                 ),
                               ],
                             ),
                           ),
+                        ),
+                        const SizedBox(width: 4),
+                        PhosphorIcon(
+                          PhosphorIcons.caretDown(PhosphorIconsStyle.bold),
+                          size: 12,
+                          color: Colors.white,
+                        ),
                       ],
                     ),
+                    const SizedBox(height: 2),
+                    Text(
+                      vm.compactDeckSourceSummaryLabel,
+                      key: const ValueKey<String>('swipe-deck-header-meta'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white.withValues(alpha: 0.88),
+                        shadows: const [
+                          Shadow(
+                            color: Color(0xB3000000),
+                            offset: Offset(0, 1),
+                            blurRadius: 4,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _DeckTravelerFilterControl(
+          viewModel: vm,
+          onTap: () => _showTravelerFilterSheet(context),
+        ),
+      ],
+    );
+
+    final Widget manualSearchButtonChild = _GlassSquareControlButton(
+      buttonKey: const ValueKey<String>('swipe-deck-manual-search-button'),
+      tooltip: 'Elle Mekan Arama Butonu',
+      icon: PhosphorIcons.magnifyingGlassPlus(PhosphorIconsStyle.bold),
+      onTap: () => _showManualPlaceSearchSheet(context),
+    );
+
+    final Widget undoButtonChild = _CircularCornerButton(
+      buttonKey: const ValueKey<String>('swipe-deck-undo-button'),
+      tooltip: 'Önceki işlemi geri al',
+      icon: PhosphorIcons.arrowCounterClockwise(PhosphorIconsStyle.bold),
+      isEnabled: vm.canUndoSwipe,
+      accentColor: Colors.white,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        vm.undoLastSwipe();
+      },
+    );
+
+    final Widget previewButtonChild = _CircularCornerButton(
+      buttonKey: const ValueKey<String>('swipe-deck-preview-button'),
+      tooltip: 'Günlük Planlama (Sonraki Adım)',
+      icon: PhosphorIcons.arrowRight(PhosphorIconsStyle.bold),
+      isEnabled: true,
+      accentColor: BeenHereColors.verifiedEmerald,
+      onTap: () {
+        HapticFeedback.mediumImpact();
+        vm.openDayPlanningStage();
+      },
+    );
+
+    // Kart alanı yanlardan, üstten ve alttan sıfır boşlukla tam ekran genişler.
+    // Damlacık akışı sırasında arkasında temiz BeenHereColors.background görünür;
+    // sıradaki mekan yalnızca akış tamamlandığında 0 -> 1 opasite geçişiyle gelir.
+    return SizedBox.expand(
+      child: Stack(
+        clipBehavior: Clip.none,
+        fit: StackFit.expand,
+        children: [
+          // ===================================================================
+          // KATMAN 1 (ORTA): SAF GPU 60FPS YATAY DAMLACIK (TEARDROP) & DİKEY
+          // SONRAYA BIRAKMA (SCROLL) AKTİF MEKAN KARTI
+          // Sıfır SnapshotWidget, sıfır blur, sıfır parlama, sıfır setState.
+          // ===================================================================
+          FadeTransition(
+            key: const ValueKey<String>('swipe-deck-card-fade'),
+            opacity: _incomingCardOpacity,
+            child: Listener(
+              onPointerSignal: _handlePointerSignal,
+              child: GestureDetector(
+                key: const ValueKey<String>('swipe-deck-stage-card'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _handleCardTap,
+                onHorizontalDragUpdate: _handleHorizontalDragUpdate,
+                onHorizontalDragEnd: _handleHorizontalDragEnd,
+                onHorizontalDragCancel: _handleHorizontalDragCancel,
+                onVerticalDragStart: _handleVerticalDragStart,
+                onVerticalDragUpdate: _handleVerticalDragUpdate,
+                onVerticalDragEnd: _handleVerticalDragEnd,
+                onVerticalDragCancel: _handleVerticalDragCancel,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _verticalDragOffsetNotifier,
+                  child: LayoutBuilder(
+                    builder: (
+                      BuildContext context,
+                      BoxConstraints constraints,
+                    ) {
+                      final Size stageSize = constraints.biggest;
+                      return ValueListenableBuilder<GenieDragSnapshot>(
+                        valueListenable: _genieDragNotifier,
+                        child: primaryCardSurface,
+                        builder: (
+                          BuildContext context,
+                          GenieDragSnapshot drag,
+                          Widget? child,
+                        ) {
+                          final double p = drag.progress;
+                          final int dir = drag.direction;
+                          final double exitOpacity = p > 0.86
+                              ? (1.0 - ((p - 0.86) / 0.14)).clamp(0.0, 1.0)
+                              : 1.0;
+
+                          return Opacity(
+                            opacity: exitOpacity,
+                            child: Transform(
+                              key: const ValueKey<String>(
+                                'swipe-deck-genie-transform',
+                              ),
+                              alignment: Alignment.topLeft,
+                              transform: GenieEffectGeometry.buildTransformMatrix(
+                                size: stageSize,
+                                progress: p,
+                                direction: dir,
+                              ),
+                              child: ClipPath(
+                                key: const ValueKey<String>(
+                                  'swipe-deck-genie-clip',
+                                ),
+                                clipBehavior:
+                                    drag.isSwiping ? Clip.antiAlias : Clip.none,
+                                clipper: GenieFunnelClipper(
+                                  progress: p,
+                                  direction: dir,
+                                ),
+                                child: child,
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
                   ),
+                  builder: (BuildContext context, double dy, Widget? child) {
+                    final double verticalProgress =
+                        (dy.abs() / 360.0).clamp(0.0, 1.0);
+                    final double opacity = dy.abs() <= 0.1
+                        ? 1.0
+                        : (1.0 - verticalProgress * 0.65).clamp(0.2, 1.0);
+                    final double scale = dy.abs() <= 0.1
+                        ? 1.0
+                        : (1.0 - verticalProgress * 0.04);
+
+                    return Opacity(
+                      opacity: opacity,
+                      child: Transform.scale(
+                        scale: scale,
+                        child: Transform.translate(
+                          key: const ValueKey<String>(
+                            'swipe-deck-vertical-translate',
+                          ),
+                          offset: Offset(0.0, dy),
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
           ),
 
           // ===================================================================
-          // KATMAN 2 (ÜST): SABİT ÇEVRE KONTROL BUTONLARI
-          // Çekim yapıldığında (isSwiping) Seçilenler ve Geçilenler dahil tamamı gizlenir.
+          // KATMAN 2 (ÜST): ÇEVRE KONTROL BUTONLARI & YAN MİNİ DESTELER
+          // - Kategoriler, Gezgin filtresi, Elle Arama, Geri Al ve Önizleme
+          //   kaydırmada gizlenir.
+          // - Seçilenler ve Seçilmeyenler mini kart desteleri GİZLENMEZ;
+          //   kaydırılan yöndeki deste 1.24x'e kadar büyüyerek kartı karşılar.
           // ===================================================================
 
           // 3. SOL ÜST & SAĞ ÜST BUTONLAR
@@ -2240,152 +2912,130 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
             top: 20,
             left: 14,
             right: 14,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Sol Üst: Kategori, Gezgin, Tur Şirketi Seçimi + Başlık
-                Expanded(
-                  child: IgnorePointer(
-                    ignoring: isSwiping,
-                    child: AnimatedOpacity(
-                      key: const ValueKey<String>(
-                        'swipe-deck-filter-controls-opacity',
-                      ),
-                      duration: const Duration(milliseconds: 140),
-                      opacity: isSwiping ? 0.0 : 1.0,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          _GlassSquareControlButton(
-                            buttonKey: const ValueKey<String>(
-                              'swipe-deck-filter-button',
-                            ),
-                            tooltip: 'Kategori, Gezgin, Tur Şirketi Seçimi',
-                            icon: PhosphorIcons.slidersHorizontal(
-                              PhosphorIconsStyle.bold,
-                            ),
-                            onTap: () => _showMultiSelectFilterSheet(context),
+            child: ValueListenableBuilder<GenieDragSnapshot>(
+              valueListenable: _genieDragNotifier,
+              builder: (BuildContext context, GenieDragSnapshot drag, _) {
+                final bool isSwiping = drag.isSwiping;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Sol Üst Kolon:
+                    // 1) Kategoriler & Tur Şirketleri
+                    // 2) Hemen altında ayrı Gezgin filtresi butonu
+                    Expanded(
+                      child: IgnorePointer(
+                        ignoring: isSwiping,
+                        child: AnimatedOpacity(
+                          key: const ValueKey<String>(
+                            'swipe-deck-filter-controls-opacity',
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => _showMultiSelectFilterSheet(context),
-                              behavior: HitTestBehavior.opaque,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Text(
-                                    'Kategoriler, Gezginler, Tur şirketleri',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    vm.activeDeckFilterSummaryLabel,
-                                    key: const ValueKey<String>(
-                                      'swipe-deck-active-filter-summary',
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: BeenHereColors.verifiedEmerald,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
+                          duration: const Duration(milliseconds: 140),
+                          opacity: isSwiping ? 0.0 : 1.0,
+                          child: topFilterControlsChild,
+                        ),
                       ),
                     ),
-                  ),
-                ),
 
-                const SizedBox(width: 10),
+                    const SizedBox(width: 10),
 
-                // Sağ Üst: Elle Mekan Arama Butonu
-                IgnorePointer(
-                  ignoring: isSwiping,
-                  child: AnimatedOpacity(
-                    key: const ValueKey<String>(
-                      'swipe-deck-search-button-opacity',
-                    ),
-                    duration: const Duration(milliseconds: 140),
-                    opacity: isSwiping ? 0.0 : 1.0,
-                    child: _GlassSquareControlButton(
-                      buttonKey: const ValueKey<String>(
-                        'swipe-deck-manual-search-button',
+                    // Sağ Üst: Elle Mekan Arama Butonu
+                    IgnorePointer(
+                      ignoring: isSwiping,
+                      child: AnimatedOpacity(
+                        key: const ValueKey<String>(
+                          'swipe-deck-search-button-opacity',
+                        ),
+                        duration: const Duration(milliseconds: 140),
+                        opacity: isSwiping ? 0.0 : 1.0,
+                        child: manualSearchButtonChild,
                       ),
-                      tooltip: 'Elle Mekan Arama Butonu',
-                      icon: PhosphorIcons.magnifyingGlassPlus(
-                        PhosphorIconsStyle.bold,
-                      ),
-                      onTap: () => _showManualPlaceSearchSheet(context),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
 
-          // 4. SOL ORTA KENAR: Geçilenler (Sadece birbirinin üstüne binen maks. 5 küçük mekan resmi)
+          // 4. SOL ORTA KENAR: Seçilmemiş Mekanlar — kaydırmada gizlenmez, sola çekimde büyür
           Align(
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.only(left: 14),
-              child: IgnorePointer(
-                ignoring: isSwiping,
-                child: AnimatedOpacity(
-                  key: const ValueKey<String>(
-                    'swipe-deck-dismissed-button-opacity',
+              child: ValueListenableBuilder<GenieDragSnapshot>(
+                valueListenable: _genieDragNotifier,
+                child: _SideEdgeCounterButton(
+                  buttonKey: const ValueKey<String>(
+                    'swipe-deck-dismissed-button',
                   ),
-                  duration: const Duration(milliseconds: 140),
-                  opacity: isSwiping ? 0.0 : 1.0,
-                  child: _SideEdgeCounterButton(
-                    buttonKey: const ValueKey<String>(
-                      'swipe-deck-dismissed-button',
-                    ),
-                    sideKey: 'dismissed',
-                    tooltip: 'Seçilmemiş Mekanlar (Sola Kaydırılmış)',
-                    places: vm.dismissedDeckPlaces,
-                    onTap: () => _showDismissedPlacesSheet(context),
-                  ),
+                  sideKey: 'dismissed',
+                  tooltip: 'Seçilmemiş Mekanlar (Sola Kaydırılmış)',
+                  places: vm.dismissedDeckPlaces,
+                  onTap: () => _showDismissedPlacesSheet(context),
                 ),
+                builder: (
+                  BuildContext context,
+                  GenieDragSnapshot drag,
+                  Widget? child,
+                ) {
+                  final double leftProgress = drag.direction < 0
+                      ? (drag.progress / maxInteractiveGenieProgress)
+                          .clamp(0.0, 1.0)
+                      : 0.0;
+                  final double scale = 1.0 + 0.24 * leftProgress;
+                  return IgnorePointer(
+                    ignoring: drag.isSwiping,
+                    child: Transform.scale(
+                      key: const ValueKey<String>(
+                        'swipe-deck-dismissed-button-scale',
+                      ),
+                      alignment: Alignment.centerLeft,
+                      scale: scale,
+                      child: child,
+                    ),
+                  );
+                },
               ),
             ),
           ),
 
-          // 5. SAĞ ORTA KENAR: Seçilenler (Sadece birbirinin üstüne binen maks. 5 küçük mekan resmi)
+          // 5. SAĞ ORTA KENAR: Seçili Mekanlar — kaydırmada gizlenmez, sağa çekimde büyür
           Align(
             alignment: Alignment.centerRight,
             child: Padding(
               padding: const EdgeInsets.only(right: 14),
-              child: IgnorePointer(
-                ignoring: isSwiping,
-                child: AnimatedOpacity(
-                  key: const ValueKey<String>(
-                    'swipe-deck-selected-button-opacity',
+              child: ValueListenableBuilder<GenieDragSnapshot>(
+                valueListenable: _genieDragNotifier,
+                child: _SideEdgeCounterButton(
+                  buttonKey: const ValueKey<String>(
+                    'swipe-deck-selected-button',
                   ),
-                  duration: const Duration(milliseconds: 140),
-                  opacity: isSwiping ? 0.0 : 1.0,
-                  child: _SideEdgeCounterButton(
-                    buttonKey: const ValueKey<String>(
-                      'swipe-deck-selected-button',
-                    ),
-                    sideKey: 'selected',
-                    tooltip: 'Seçili Mekanlar (Sağa Kaydırılanlar)',
-                    places: vm.selectedDeckPlaces,
-                    onTap: () => _showSelectedPlacesSheet(context),
-                  ),
+                  sideKey: 'selected',
+                  tooltip: 'Seçili Mekanlar (Sağa Kaydırılanlar)',
+                  places: vm.selectedDeckPlaces,
+                  onTap: () => _showSelectedPlacesSheet(context),
                 ),
+                builder: (
+                  BuildContext context,
+                  GenieDragSnapshot drag,
+                  Widget? child,
+                ) {
+                  final double rightProgress = drag.direction > 0
+                      ? (drag.progress / maxInteractiveGenieProgress)
+                          .clamp(0.0, 1.0)
+                      : 0.0;
+                  final double scale = 1.0 + 0.24 * rightProgress;
+                  return IgnorePointer(
+                    ignoring: drag.isSwiping,
+                    child: Transform.scale(
+                      key: const ValueKey<String>(
+                        'swipe-deck-selected-button-scale',
+                      ),
+                      alignment: Alignment.centerRight,
+                      scale: scale,
+                      child: child,
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -2394,30 +3044,26 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           Positioned(
             left: 14,
             bottom: bottomContentOffset,
-            child: IgnorePointer(
-              ignoring: isSwiping,
-              child: AnimatedOpacity(
-                key: const ValueKey<String>(
-                  'swipe-deck-undo-button-opacity',
-                ),
-                duration: const Duration(milliseconds: 140),
-                opacity: isSwiping ? 0.0 : 1.0,
-                child: _CircularCornerButton(
-                  buttonKey: const ValueKey<String>(
-                    'swipe-deck-undo-button',
+            child: ValueListenableBuilder<GenieDragSnapshot>(
+              valueListenable: _genieDragNotifier,
+              child: undoButtonChild,
+              builder: (
+                BuildContext context,
+                GenieDragSnapshot drag,
+                Widget? child,
+              ) {
+                return IgnorePointer(
+                  ignoring: drag.isSwiping,
+                  child: AnimatedOpacity(
+                    key: const ValueKey<String>(
+                      'swipe-deck-undo-button-opacity',
+                    ),
+                    duration: const Duration(milliseconds: 140),
+                    opacity: drag.isSwiping ? 0.0 : 1.0,
+                    child: child,
                   ),
-                  tooltip: 'Önceki işlemi geri al',
-                  icon: PhosphorIcons.arrowCounterClockwise(
-                    PhosphorIconsStyle.bold,
-                  ),
-                  isEnabled: vm.canUndoSwipe,
-                  accentColor: Colors.white,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    vm.undoLastSwipe();
-                  },
-                ),
-              ),
+                );
+              },
             ),
           ),
 
@@ -2425,111 +3071,95 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           Positioned(
             right: 14,
             bottom: bottomContentOffset,
+            child: ValueListenableBuilder<GenieDragSnapshot>(
+              valueListenable: _genieDragNotifier,
+              child: previewButtonChild,
+              builder: (
+                BuildContext context,
+                GenieDragSnapshot drag,
+                Widget? child,
+              ) {
+                return IgnorePointer(
+                  ignoring: drag.isSwiping,
+                  child: AnimatedOpacity(
+                    key: const ValueKey<String>(
+                      'swipe-deck-preview-button-opacity',
+                    ),
+                    duration: const Duration(milliseconds: 140),
+                    opacity: drag.isSwiping ? 0.0 : 1.0,
+                    child: child,
+                  ),
+                );
+              },
+            ),
+          ),
+
+          // 8. ÜST ORTA: Liste sonundan kategorize edilmemiş mekanlara dönüldüğünde
+          //    ~2 saniye görünüp kaybolan sade mikro bildirim hapı
+          Positioned(
+            top: 74,
+            left: 24,
+            right: 24,
             child: IgnorePointer(
-              ignoring: isSwiping,
-              child: AnimatedOpacity(
-                key: const ValueKey<String>(
-                  'swipe-deck-preview-button-opacity',
-                ),
-                duration: const Duration(milliseconds: 140),
-                opacity: isSwiping ? 0.0 : 1.0,
-                child: _CircularCornerButton(
-                  buttonKey: const ValueKey<String>(
-                    'swipe-deck-preview-button',
-                  ),
-                  tooltip: 'Rota Önizlemesi (Sonraki Adım)',
-                  icon: PhosphorIcons.arrowRight(
-                    PhosphorIconsStyle.bold,
-                  ),
-                  isEnabled: true,
-                  accentColor: BeenHereColors.verifiedEmerald,
-                  onTap: () => _showRoutePreviewSheet(context),
-                ),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showLoopNoticeNotifier,
+                builder: (BuildContext context, bool visible, _) {
+                  return AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: !visible
+                        ? const SizedBox.shrink()
+                        : Center(
+                            key: const ValueKey<String>(
+                              'swipe-deck-loop-notice',
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.20),
+                                  width: 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  PhosphorIcon(
+                                    PhosphorIcons.arrowsClockwise(
+                                      PhosphorIconsStyle.bold,
+                                    ),
+                                    size: 14,
+                                    color: BeenHereColors.verifiedEmerald,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  const Flexible(
+                                    child: Text(
+                                      'Kategorize edilmeyen mekanlar tekrar gösteriliyor',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                  );
+                },
               ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Sağa/sola çekim esnasında kartın sol üst / sağ üst köşesinde çıkan;
-/// arka plansız, bordersız, büyük boyutlu ve Tailwind CSS `animate-ping`
-/// tarzı sonsuz (infinite) dalga/yankı animasyonlu aksiyon ikonu.
-class _SwipePingActionIcon extends StatelessWidget {
-  const _SwipePingActionIcon({
-    super.key,
-    required this.icon,
-    required this.color,
-    required this.progress,
-    required this.pingAnimation,
-  });
-
-  final PhosphorIconData icon;
-  final Color color;
-  final double progress;
-  final Animation<double> pingAnimation;
-
-  static const Cubic _tailwindPingCurve = Cubic(0.0, 0.0, 0.2, 1.0);
-
-  @override
-  Widget build(BuildContext context) {
-    final double baseOpacity = (0.45 + 0.55 * progress).clamp(0.0, 1.0);
-    final double baseScale = 0.88 + (0.20 * progress);
-
-    return Opacity(
-      opacity: baseOpacity,
-      child: Transform.scale(
-        scale: baseScale,
-        child: SizedBox(
-          width: 68,
-          height: 68,
-          child: Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: [
-              // Tailwind animate-ping tarzı sonsuz büyüyüp sönümlenen yankı ikonu
-              AnimatedBuilder(
-                animation: pingAnimation,
-                builder: (context, child) {
-                  final double rawT = pingAnimation.value.clamp(0.0, 1.0);
-                  final double normalizedT = (rawT / 0.78).clamp(0.0, 1.0);
-                  final double curvedT =
-                      _tailwindPingCurve.transform(normalizedT);
-                  final double pingScale = 1.0 + (0.95 * curvedT);
-                  final double pingOpacity =
-                      (0.75 * (1.0 - curvedT)).clamp(0.0, 0.75);
-
-                  return Opacity(
-                    key: const ValueKey<String>(
-                      'swipe-card-ping-echo-opacity',
-                    ),
-                    opacity: pingOpacity,
-                    child: Transform.scale(
-                      key: const ValueKey<String>('swipe-card-ping-echo'),
-                      scale: pingScale,
-                      child: child,
-                    ),
-                  );
-                },
-                child: PhosphorIcon(
-                  icon,
-                  size: 56,
-                  color: color,
-                ),
-              ),
-
-              // Ana ön ikon (arka plan ve border yok, sadece büyük ikon)
-              PhosphorIcon(
-                key: const ValueKey<String>('swipe-card-primary-action-icon'),
-                icon,
-                size: 56,
-                color: color,
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -2658,6 +3288,217 @@ class _PlaceGalleryBackdrop extends StatelessWidget {
   }
 }
 
+class _LoadingDeckStateBody extends StatelessWidget {
+  const _LoadingDeckStateBody();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      key: const ValueKey<String>('swipe-deck-loading-indicator'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 68),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 34,
+              height: 34,
+              child: CircularProgressIndicator(
+                strokeWidth: 3.0,
+                color: BeenHereColors.verifiedEmerald,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Mekanlar Yükleniyor...',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Seçtiğiniz konumlardaki en iyi duraklar hazırlanıyor.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.72),
+                height: 1.35,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorDeckStateBody extends StatelessWidget {
+  const _ErrorDeckStateBody({
+    required this.message,
+    required this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      key: const ValueKey<String>('swipe-deck-error-state'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 68),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PhosphorIcon(
+              PhosphorIcons.warningCircle(PhosphorIconsStyle.duotone),
+              size: 38,
+              color: BeenHereColors.primaryCompass,
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Mekan Destesi Yüklenemedi',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.78),
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              key: const ValueKey<String>('swipe-deck-retry-button'),
+              onPressed: onRetry,
+              style: FilledButton.styleFrom(
+                backgroundColor: BeenHereColors.primaryCompass,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: PhosphorIcon(
+                PhosphorIcons.arrowClockwise(PhosphorIconsStyle.bold),
+                size: 16,
+              ),
+              label: const Text(
+                'Tekrar Dene',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectCityDeckPromptBody extends StatelessWidget {
+  const _SelectCityDeckPromptBody({
+    required this.onSelectCity,
+  });
+
+  final VoidCallback onSelectCity;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      key: const ValueKey<String>('swipe-deck-select-city-prompt'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 68),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                color: BeenHereColors.verifiedEmerald.withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: BeenHereColors.verifiedEmerald.withValues(alpha: 0.42),
+                ),
+              ),
+              child: Center(
+                child: PhosphorIcon(
+                  PhosphorIcons.mapPinArea(PhosphorIconsStyle.duotone),
+                  size: 30,
+                  color: BeenHereColors.verifiedEmerald,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Keşfetmek İstediğin Şehri Seç',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Mekanları listelemek ve rotanı oluşturmaya başlamak için en az bir şehir seç.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.78),
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              key: const ValueKey<String>('swipe-deck-select-city-cta'),
+              onPressed: onSelectCity,
+              style: FilledButton.styleFrom(
+                backgroundColor: BeenHereColors.verifiedEmerald,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: PhosphorIcon(
+                PhosphorIcons.mapPinArea(PhosphorIconsStyle.bold),
+                size: 16,
+                color: Colors.white,
+              ),
+              label: const Text(
+                'Şehir Seç',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyDeckStateBody extends StatelessWidget {
   const _EmptyDeckStateBody({
     required this.viewModel,
@@ -2765,9 +3606,136 @@ class _GlassSquareControlButton extends StatelessWidget {
   }
 }
 
+/// Boş mini deste yuvasının iki eşmerkezli kenarı arasında (`outerRadius = 13.0`,
+/// `bezelThickness = 3.2`, `innerRadius = 9.8`) ortası tamamen boş parlak metalik
+/// gümüş dolgu halkasını çizen `CustomPainter`.
+///
+/// `PathFillType.evenOdd` ile yalnızca `3.2px` kalınlığındaki halka boyanır;
+/// böylece altındaki `BackdropFilter` gerçek arka plan fotoğrafını bulanıklaştırarak
+/// şeffaf **Liquid Glass** orta pencere oluşturur.
+class ConcentricSilverBezelPainter extends CustomPainter {
+  const ConcentricSilverBezelPainter({
+    this.outerRadius = 13.0,
+    this.bezelThickness = 3.2,
+    this.silverGradient = defaultSilverGradient,
+  });
+
+  final double outerRadius;
+  final double bezelThickness;
+  final LinearGradient silverGradient;
+
+  double get innerRadius => outerRadius - bezelThickness;
+
+  static const LinearGradient defaultSilverGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    stops: <double>[0.0, 0.28, 0.52, 0.78, 1.0],
+    colors: <Color>[
+      Color(0xFFFFFFFF), // Parlak gümüş ışıltısı
+      Color(0xFFDCE3EC), // Açık gümüş
+      Color(0xFFA7B2C0), // Metalik gölge tonu
+      Color(0xFFF4F7FB), // Yansıma şeridi
+      Color(0xFFC1CAD6), // Gümüş bitiş
+    ],
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Rect outerRect = Offset.zero & size;
+    final RRect outerRRect = RRect.fromRectAndRadius(
+      outerRect,
+      Radius.circular(outerRadius),
+    );
+    final Rect innerRect = outerRect.deflate(bezelThickness);
+    final RRect innerRRect = RRect.fromRectAndRadius(
+      innerRect,
+      Radius.circular(innerRadius),
+    );
+
+    final Path ringPath = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRRect(outerRRect)
+      ..addRRect(innerRRect);
+
+    // 1. İki eşmerkezli kenar arası parlak metalik gümüş dolgu
+    canvas.drawPath(
+      ringPath,
+      Paint()
+        ..shader = silverGradient.createShader(outerRect)
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true,
+    );
+
+    // 2. Dış gümüş/beyaz parlak kontur
+    canvas.drawRRect(
+      outerRRect.deflate(0.4),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.90)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..isAntiAlias = true,
+    );
+
+    // 3. İç Liquid Glass pencere çevresi ince beyaz/gümüş parlak kontur
+    canvas.drawRRect(
+      innerRRect.inflate(0.375),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.78)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.75
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant ConcentricSilverBezelPainter oldDelegate) {
+    return oldDelegate.outerRadius != outerRadius ||
+        oldDelegate.bezelThickness != bezelThickness ||
+        oldDelegate.silverGradient != silverGradient;
+  }
+}
+
+/// Dış gümüş çerçevenin yalnızca dışına düşen (iç Liquid Glass pencereyi
+/// karartmayan) yumuşak derinlik gölgesi çizer.
+class _SilverBezelDropShadowPainter extends CustomPainter {
+  const _SilverBezelDropShadowPainter({required this.outerRadius});
+
+  final double outerRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Rect outerRect = Offset.zero & size;
+    final RRect outerRRect = RRect.fromRectAndRadius(
+      outerRect,
+      Radius.circular(outerRadius),
+    );
+    final Path outsideClip = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(outerRect.inflate(20.0))
+      ..addRRect(outerRRect);
+
+    canvas.save();
+    canvas.clipPath(outsideClip);
+    canvas.drawRRect(
+      outerRRect.shift(const Offset(0.0, 3.0)),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.28)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.0),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _SilverBezelDropShadowPainter oldDelegate) {
+    return oldDelegate.outerRadius != outerRadius;
+  }
+}
+
 /// Wireframe 2 Sol Orta & Sağ Orta Kenar:
-/// Yukarıdan aşağıya birbirinin üstüne binecek şekilde (overlapping stack)
-/// yalnızca maksimum 5 adet bordersız küçük mekan resim kartı gösteren dikey bileşen.
+/// - Henüz mekan yokken: eşit `3.2px` boşluklu parlak gümüş dış halka ve
+///   gerçek şeffaf Liquid Glass (`BackdropFilter`) orta pencere.
+/// - Mekan varken: yukarıdan aşağıya birbirinin üstüne binecek şekilde
+///   yalnızca maksimum 5 adet bordersız küçük mekan resim kartı.
 class _SideEdgeCounterButton extends StatelessWidget {
   const _SideEdgeCounterButton({
     required this.buttonKey,
@@ -2780,6 +3748,10 @@ class _SideEdgeCounterButton extends StatelessWidget {
   static const int maxVisibleMiniCards = 5;
   static const double miniCardSize = 42.0;
   static const double verticalOverlapStep = 22.0;
+  static const double emptySlotOuterRadius = 13.0;
+  static const double emptySlotBezelThickness = 3.2;
+  static const double emptySlotInnerRadius =
+      emptySlotOuterRadius - emptySlotBezelThickness;
 
   final Key buttonKey;
   final String sideKey;
@@ -2791,7 +3763,56 @@ class _SideEdgeCounterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final int count = places.length;
     if (count == 0) {
-      return SizedBox.shrink(key: buttonKey);
+      return Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: buttonKey,
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(emptySlotOuterRadius),
+            child: SizedBox(
+              key: ValueKey<String>('swipe-side-empty-slot-$sideKey'),
+              width: miniCardSize,
+              height: miniCardSize,
+              child: CustomPaint(
+                painter: const _SilverBezelDropShadowPainter(
+                  outerRadius: emptySlotOuterRadius,
+                ),
+                foregroundPainter: const ConcentricSilverBezelPainter(
+                  outerRadius: emptySlotOuterRadius,
+                  bezelThickness: emptySlotBezelThickness,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(emptySlotBezelThickness),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(emptySlotInnerRadius),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 12.0, sigmaY: 12.0),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(
+                            emptySlotInnerRadius,
+                          ),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: <Color>[
+                              Colors.white.withValues(alpha: 0.28),
+                              Colors.white.withValues(alpha: 0.08),
+                              Colors.white.withValues(alpha: 0.16),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
     final List<SwipeDeckPlaceItem> visiblePlaces = count > maxVisibleMiniCards
@@ -2985,6 +4006,1490 @@ class _FilterToggleChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Sol üstteki kategori butonunun hemen altında yer alan ayrı Gezgin Filtresi butonu.
+/// - Seçim yokken: yalnızca içi boş (outline) insan figürü ikonu (`44x44` cam buton).
+/// - Seçim varken: dolu insan figürü + emerald vurgu çerçevesi ve yanında kompakt özet pill.
+class _DeckTravelerFilterControl extends StatelessWidget {
+  const _DeckTravelerFilterControl({
+    required this.viewModel,
+    required this.onTap,
+  });
+
+  final RouteBuilderViewModel viewModel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSelection = viewModel.activeDeckTravelers.isNotEmpty;
+    final accent = BeenHereColors.verifiedEmerald;
+
+    final squareButton = Tooltip(
+      message: hasSelection
+          ? 'Gezgin Seçimi (${viewModel.activeDeckTravelerSummaryLabel})'
+          : 'Gezgin Seçimi',
+      child: Material(
+        color: hasSelection
+            ? Colors.black.withValues(alpha: 0.64)
+            : Colors.black.withValues(alpha: 0.52),
+        borderRadius: BorderRadius.circular(13),
+        child: InkWell(
+          key: const ValueKey<String>('swipe-deck-traveler-filter-button'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(13),
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: hasSelection
+                    ? accent
+                    : Colors.white.withValues(alpha: 0.35),
+                width: hasSelection ? 1.5 : 1.1,
+              ),
+            ),
+            child: Center(
+              child: PhosphorIcon(
+                hasSelection
+                    ? PhosphorIcons.user(PhosphorIconsStyle.fill)
+                    : PhosphorIcons.user(PhosphorIconsStyle.regular),
+                size: 20,
+                color: hasSelection ? accent : Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (!hasSelection) {
+      return squareButton;
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        squareButton,
+        const SizedBox(width: 8),
+        Flexible(
+          child: Material(
+            color: Colors.black.withValues(alpha: 0.58),
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(11),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.72),
+                    width: 1.1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        viewModel.activeDeckTravelerSummaryLabel,
+                        key: const ValueKey<String>(
+                          'swipe-deck-active-traveler-label',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Gezgin Seçimi alt çekmecesindeki 2'li Yerel / Global kapsam seçici butonu
+class _TravelerScopeSegmentButton extends StatelessWidget {
+  const _TravelerScopeSegmentButton({
+    required this.buttonKey,
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final Key buttonKey;
+  final String label;
+  final PhosphorIconData icon;
+  final bool isSelected;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: isSelected
+          ? accentColor.withValues(alpha: 0.16)
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        key: buttonKey,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? accentColor : Colors.transparent,
+              width: 1.1,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              PhosphorIcon(
+                icon,
+                size: 16,
+                color: isSelected ? accentColor : BeenHereColors.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                    color:
+                        isSelected ? accentColor : BeenHereColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Gezgin Seçimi alt çekmecesindeki tekil gezgin seçim kartı
+class _DeckTravelerOptionCard extends StatelessWidget {
+  const _DeckTravelerOptionCard({
+    required this.cardKey,
+    required this.traveler,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final Key cardKey;
+  final DeckTravelerItem traveler;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = BeenHereColors.verifiedEmerald;
+
+    return Material(
+      color: isSelected
+          ? accent.withValues(alpha: 0.10)
+          : BeenHereColors.background,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: cardKey,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected ? accent : BeenHereColors.borderSubtle,
+              width: isSelected ? 1.35 : 0.9,
+            ),
+          ),
+          child: Row(
+            children: [
+              // Sol: Avatar (fotoğraf veya baş harf) + bayrak rozeti
+              SizedBox(
+                width: 44,
+                height: 44,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isSelected
+                            ? accent.withValues(alpha: 0.22)
+                            : BeenHereColors.surface,
+                        border: Border.all(
+                          color: isSelected
+                              ? accent
+                              : BeenHereColors.borderSubtle,
+                          width: 1.1,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      alignment: Alignment.center,
+                      child: traveler.avatarUrl.isNotEmpty
+                          ? Image.network(
+                              traveler.avatarUrl,
+                              fit: BoxFit.cover,
+                              width: 42,
+                              height: 42,
+                              errorBuilder: (_, _, _) => Text(
+                                traveler.initials,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: isSelected
+                                      ? accent
+                                      : BeenHereColors.textPrimary,
+                                ),
+                              ),
+                            )
+                          : Text(
+                              traveler.initials,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: isSelected
+                                    ? accent
+                                    : BeenHereColors.textPrimary,
+                              ),
+                            ),
+                    ),
+                    Positioned(
+                      right: -1,
+                      bottom: -1,
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          color: BeenHereColors.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: BeenHereColors.borderSubtle,
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          traveler.flagEmoji,
+                          style: const TextStyle(fontSize: 11, height: 1.0),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(width: 12),
+
+              // Orta: Gezgin adı, konum + rütbe, rota sayısı
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      traveler.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: BeenHereColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      traveler.locationAndRankLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: BeenHereColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${traveler.routesCount} Rota',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isSelected ? accent : BeenHereColors.goldLeague,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(width: 10),
+
+              // Sağ: Çoklu seçim tik göstergesi
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isSelected ? accent : Colors.transparent,
+                  border: Border.all(
+                    color: isSelected ? accent : BeenHereColors.borderSubtle,
+                    width: 1.4,
+                  ),
+                ),
+                child: isSelected
+                    ? const Icon(
+                        Icons.check_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      )
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// SADELEŞTİRİLMİŞ 2 SEKMELİ "MEKAN FİLTRESİ" ÇEKMECESİ
+// Sekmeler: Konum | Kaynak
+// =============================================================================
+class _RouteSettingsSheetContent extends StatefulWidget {
+  const _RouteSettingsSheetContent({
+    required this.viewModel,
+    required this.initialTabIndex,
+    required this.onApply,
+    required this.onClose,
+    required this.onOpenPrivateTours,
+  });
+
+  final RouteBuilderViewModel viewModel;
+  final int initialTabIndex;
+  final VoidCallback onApply;
+  final VoidCallback onClose;
+  final VoidCallback onOpenPrivateTours;
+
+  @override
+  State<_RouteSettingsSheetContent> createState() =>
+      _RouteSettingsSheetContentState();
+}
+
+class _RouteSettingsSheetContentState
+    extends State<_RouteSettingsSheetContent> {
+  late int _activeTabIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _activeTabIndex = widget.initialTabIndex.clamp(0, 1);
+  }
+
+  Future<void> _confirmResetSwipeDeckProgress(BuildContext context) async {
+    final vm = widget.viewModel;
+    HapticFeedback.mediumImpact();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final isDark = BeenHereThemeController.instance.isDark;
+        final warningAccent =
+            isDark ? const Color(0xFFFFCA28) : const Color(0xFFD97706);
+        final dangerBg =
+            isDark ? const Color(0xFFE57373) : const Color(0xFFC62828);
+
+        return AlertDialog(
+          key: const ValueKey<String>('swipe-deck-reset-warning-dialog'),
+          backgroundColor: BeenHereColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: BeenHereColors.borderSubtle),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+          contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          title: Row(
+            children: [
+              PhosphorIcon(
+                PhosphorIcons.warning(PhosphorIconsStyle.duotone),
+                size: 22,
+                color: warningAccent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Mekan Seçimlerini Sıfırla',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: BeenHereColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            'Şu ana kadar sağa (${vm.selectedDeckPlaces.length}) ve sola (${vm.dismissedDeckPlaces.length}) kaydırdığınız mekan seçimleri ve günlük planınız sıfırlanacak. Konum ve kaynak ayarlarınız korunacaktır.',
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              color: BeenHereColors.textSecondary,
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey<String>('swipe-deck-reset-warning-cancel'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(
+                'Vazgeç',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: BeenHereColors.textSecondary,
+                ),
+              ),
+            ),
+            FilledButton(
+              key: const ValueKey<String>('swipe-deck-reset-warning-confirm'),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                vm.resetSwipeDeckProgress();
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: dangerBg,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text(
+                'Sıfırla',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTabBody(BuildContext context, RouteBuilderViewModel vm) {
+    switch (_activeTabIndex) {
+      case 0:
+        return RouteLocationsSelectorBody(
+          key: const ValueKey<String>('route-settings-body-locations'),
+          viewModel: vm,
+        );
+      case 1:
+      default:
+        return _RouteSettingsSourceTabBody(
+          key: const ValueKey<String>('route-settings-body-source'),
+          viewModel: vm,
+          onOpenPrivateTours: widget.onOpenPrivateTours,
+          onTapResetDeck: () => _confirmResetSwipeDeckProgress(context),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (ctx, _) {
+        final vm = widget.viewModel;
+        final isDark = BeenHereThemeController.instance.isDark;
+        final accent = isDark
+            ? BeenHereColors.primaryCompass
+            : BeenHereColors.verifiedEmerald;
+        final primaryFg =
+            isDark ? BeenHereDarkColors.background : Colors.white;
+        final viewInsetsBottom = MediaQuery.viewInsetsOf(ctx).bottom;
+        final viewportHeight = MediaQuery.sizeOf(ctx).height;
+        final maxAvailableHeight =
+            (viewportHeight - viewInsetsBottom).clamp(260.0, viewportHeight);
+        final targetHeight = maxAvailableHeight.toDouble();
+
+        final tabs = <({
+          int index,
+          Key key,
+          String label,
+          PhosphorIconData icon,
+        })>[
+          (
+            index: 0,
+            key: const ValueKey<String>('route-settings-tab-locations'),
+            label: 'Konum',
+            icon: PhosphorIcons.mapPin(PhosphorIconsStyle.duotone),
+          ),
+          (
+            index: 1,
+            key: const ValueKey<String>('route-settings-tab-source'),
+            label: 'Kaynak',
+            icon: PhosphorIcons.slidersHorizontal(PhosphorIconsStyle.duotone),
+          ),
+        ];
+
+        return Padding(
+          padding: EdgeInsets.only(bottom: viewInsetsBottom),
+          child: SizedBox(
+            height: targetHeight,
+            child: SafeArea(
+              key: const ValueKey<String>('swipe-deck-route-settings-sheet'),
+              top: true,
+              bottom: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 10),
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: BeenHereColors.borderSubtle,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 8, 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Mekan Filtresi',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: BeenHereColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey<String>(
+                            'route-settings-close-button',
+                          ),
+                          onPressed: widget.onClose,
+                          tooltip: 'Kapat',
+                          icon: Icon(
+                            Icons.close_rounded,
+                            color: BeenHereColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // 2 Kompakt Sekme Çubuğu (Konum | Kaynak)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      children: [
+                        for (int idx = 0; idx < tabs.length; idx++) ...[
+                          if (idx > 0) const SizedBox(width: 8),
+                          Expanded(
+                            child: Builder(
+                              builder: (_) {
+                                final tab = tabs[idx];
+                                final isSelected = _activeTabIndex == tab.index;
+                                return Material(
+                                  color: isSelected
+                                      ? accent
+                                      : BeenHereColors.background,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: InkWell(
+                                    key: tab.key,
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      FocusManager.instance.primaryFocus
+                                          ?.unfocus();
+                                      setState(
+                                        () => _activeTabIndex = tab.index,
+                                      );
+                                    },
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Container(
+                                      height: 44,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? accent
+                                              : BeenHereColors.borderSubtle,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          PhosphorIcon(
+                                            tab.icon,
+                                            size: 16,
+                                            color: isSelected
+                                                ? primaryFg
+                                                : BeenHereColors.textSecondary,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Flexible(
+                                            child: Text(
+                                              tab.label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: isSelected
+                                                    ? primaryFg
+                                                    : BeenHereColors
+                                                        .textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Divider(height: 1, color: BeenHereColors.borderSubtle),
+
+                  // Aktif Sekme Gövdesi
+                  Expanded(
+                    child: ClipRect(
+                      child: _buildTabBody(ctx, vm),
+                    ),
+                  ),
+
+                  // Alt Sabit Aksiyon Çubuğu
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    decoration: BoxDecoration(
+                      color: BeenHereColors.surface,
+                      border: Border(
+                        top: BorderSide(color: BeenHereColors.borderSubtle),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                vm.swipeDeckHeaderTitleLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: BeenHereColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                vm.compactDeckSourceSummaryLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: BeenHereColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          height: 42,
+                          child: FilledButton(
+                            key: const ValueKey<String>(
+                              'route-settings-apply-button',
+                            ),
+                            onPressed: widget.onApply,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: accent,
+                              foregroundColor: primaryFg,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text(
+                              'Uygula',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RouteSettingsSourceTabBody extends StatelessWidget {
+  const _RouteSettingsSourceTabBody({
+    super.key,
+    required this.viewModel,
+    required this.onOpenPrivateTours,
+    required this.onTapResetDeck,
+  });
+
+  final RouteBuilderViewModel viewModel;
+  final VoidCallback onOpenPrivateTours;
+  final VoidCallback onTapResetDeck;
+
+  @override
+  Widget build(BuildContext context) {
+    final vm = viewModel;
+    final isDark = BeenHereThemeController.instance.isDark;
+    final dangerColor =
+        isDark ? const Color(0xFFFF8A80) : const Color(0xFFC62828);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: BeenHereColors.background,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: BeenHereColors.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Rota Kaynakları & Tur Şirketleri',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: BeenHereColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey<String>('filter-sheet-reset-button'),
+                    onPressed: vm.resetDeckFilters,
+                    child: const Text('Varsayılan'),
+                  ),
+                ],
+              ),
+              Text(
+                'Filtreler çoklu şekilde seçilebilir. Tur şirketleri seçilirse özel turlar sayfasına geçilir.',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.38,
+                  color: BeenHereColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _FilterToggleChip(
+                    chipKey: const ValueKey<String>('filter-source-original'),
+                    label: 'Özgün Rota',
+                    isSelected: vm.activeDeckSourceModes.contains(
+                      RouteDeckSourceMode.originalRoute,
+                    ),
+                    accentColor: BeenHereColors.verifiedEmerald,
+                    onTap: () => vm.toggleDeckSourceMode(
+                      RouteDeckSourceMode.originalRoute,
+                    ),
+                  ),
+                  _FilterToggleChip(
+                    chipKey: const ValueKey<String>('filter-source-traveler'),
+                    label: 'Gezgin Rotaları',
+                    isSelected: vm.activeDeckSourceModes.contains(
+                      RouteDeckSourceMode.travelerRoutes,
+                    ),
+                    accentColor: BeenHereColors.primaryCompass,
+                    onTap: () => vm.toggleDeckSourceMode(
+                      RouteDeckSourceMode.travelerRoutes,
+                    ),
+                  ),
+                  _FilterToggleChip(
+                    chipKey: const ValueKey<String>(
+                      'filter-source-private-tours',
+                    ),
+                    label: 'Özel Turlar (Tur Şirketleri) ↗',
+                    isSelected: false,
+                    accentColor: BeenHereColors.goldLeague,
+                    onTap: onOpenPrivateTours,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (vm.hasSwipedDeckProgress) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: dangerColor.withValues(alpha: isDark ? 0.12 : 0.08),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: dangerColor.withValues(alpha: 0.35)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Seçili (${vm.selectedDeckPlaces.length}) ve geçilen (${vm.dismissedDeckPlaces.length}) mekanları sıfırlayıp sıfırdan başlayabilirsiniz.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.38,
+                    color: BeenHereColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const ValueKey<String>(
+                    'route-settings-reset-deck-button',
+                  ),
+                  onPressed: onTapResetDeck,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: dangerColor,
+                    side: BorderSide(
+                      color: dangerColor.withValues(alpha: 0.6),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: PhosphorIcon(
+                    PhosphorIcons.arrowCounterClockwise(
+                      PhosphorIconsStyle.bold,
+                    ),
+                    size: 16,
+                    color: dangerColor,
+                  ),
+                  label: const Text(
+                    'Mekan Seçimlerini Sıfırla',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// =============================================================================
+// MEKAN ÖZETİ & ✨ AI BAKIŞI BOTTOM SHEET İÇERİĞİ
+// =============================================================================
+class _SwipePlaceSummarySheetContent extends StatefulWidget {
+  const _SwipePlaceSummarySheetContent({
+    required this.viewModel,
+    required this.place,
+    required this.onClose,
+  });
+
+  final RouteBuilderViewModel viewModel;
+  final SwipeDeckPlaceItem place;
+  final VoidCallback onClose;
+
+  @override
+  State<_SwipePlaceSummarySheetContent> createState() =>
+      _SwipePlaceSummarySheetContentState();
+}
+
+class _SwipePlaceSummarySheetContentState
+    extends State<_SwipePlaceSummarySheetContent> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.viewModel.isPlaceAiOverviewRemoteEnabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(widget.viewModel.loadPlaceAiOverview(widget.place.id));
+      });
+    }
+  }
+
+  /// Öncelik sırasıyla detay gövdesi üretir:
+  /// 1) AI Bakışı yükleniyorsa -> yalnızca yükleniyor kartı
+  /// 2) AI Bakışı başarılıysa (`overview.hasContent`) -> YALNIZCA ✨ AI Bakışı
+  /// 3) Aksi halde (devre dışı / `available == false` / ağ hatası) -> fallback `short_summary`
+  ///    (+ ağ hatası varsa altında kompakt 'Tekrar Dene' çubuğu)
+  Widget _buildPrimaryOrFallbackBody(BuildContext context) {
+    final vm = widget.viewModel;
+    final place = widget.place;
+    final isRemote = vm.isPlaceAiOverviewRemoteEnabled;
+    final isLoading = vm.isLoadingAiOverviewForPlace(place.id);
+    final PlaceAiOverview? overview = vm.aiOverviewForPlace(place.id);
+    final String? error = vm.aiOverviewErrorForPlace(place.id);
+    final bool isPendingInitialAiLoad =
+        isRemote && overview == null && error == null;
+
+    // Öncelik 1: AI Bakışı yükleniyor (short_summary tekrar etmez)
+    if (isRemote && (isLoading || isPendingInitialAiLoad)) {
+      return Container(
+        key: const ValueKey<String>('swipe-card-place-ai-overview-section'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: BeenHereColors.surfaceElevated,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: BeenHereColors.primaryCompass.withValues(alpha: 0.25),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildAiHeaderRow(),
+            const SizedBox(height: 10),
+            Row(
+              key: const ValueKey<String>(
+                'swipe-card-place-ai-overview-loading',
+              ),
+              children: [
+                SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: BeenHereColors.secondaryAmber,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Mekan hakkında kısa özet hazırlanıyor...',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: BeenHereColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Öncelik 2: AI Bakışı başarılı -> YALNIZCA ✨ AI Bakışı (short_summary gösterilmez)
+    if (isRemote && overview != null && overview.hasContent) {
+      final isDark = BeenHereThemeController.instance.isDark;
+      return Container(
+        key: const ValueKey<String>('swipe-card-place-ai-overview-section'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isDark
+              ? BeenHereColors.surfaceElevated.withValues(alpha: 0.85)
+              : BeenHereColors.surfaceElevated,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: BeenHereColors.primaryCompass.withValues(alpha: 0.24),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildAiHeaderRow(),
+            if (overview.summary.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                overview.summary,
+                key: const ValueKey<String>(
+                  'swipe-card-place-ai-overview-summary',
+                ),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w400,
+                  height: 1.5,
+                  color: BeenHereColors.textPrimary,
+                ),
+              ),
+            ],
+            if (overview.sectionTitle.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                overview.sectionTitle,
+                key: const ValueKey<String>(
+                  'swipe-card-place-ai-overview-section-title',
+                ),
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                  color: BeenHereColors.textPrimary,
+                ),
+              ),
+            ],
+            if (overview.bullets.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (int i = 0; i < overview.bullets.length; i++)
+                Padding(
+                  padding: EdgeInsets.only(
+                    bottom: i < overview.bullets.length - 1 ? 8 : 0,
+                  ),
+                  child: _buildAiBulletRow(overview.bullets[i], i),
+                ),
+            ],
+            if (overview.sources.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final source in overview.sources)
+                    _buildAiSourceChip(source),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    // Fallback Durumu: AI Bakışı devre dışı / başarısız -> short_summary
+    final Widget? retryBar = (isRemote && error != null)
+        ? Container(
+            key: const ValueKey<String>(
+              'swipe-card-place-ai-overview-retry-bar',
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: BeenHereColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: BeenHereColors.borderSubtle),
+            ),
+            child: Row(
+              children: [
+                PhosphorIcon(
+                  PhosphorIcons.sparkle(PhosphorIconsStyle.fill),
+                  size: 14,
+                  color: BeenHereColors.secondaryAmber,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'AI Bakışı yüklenemedi',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: BeenHereColors.textSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Material(
+                  color: BeenHereColors.primaryCompass.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    key: const ValueKey<String>(
+                      'swipe-card-place-ai-overview-retry',
+                    ),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      unawaited(
+                        vm.loadPlaceAiOverview(place.id, forceRefresh: true),
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: BeenHereColors.primaryCompass.withValues(
+                            alpha: 0.45,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PhosphorIcon(
+                            PhosphorIcons.arrowClockwise(
+                              PhosphorIconsStyle.bold,
+                            ),
+                            size: 12,
+                            color: BeenHereColors.primaryCompass,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Tekrar Dene',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: BeenHereColors.primaryCompass,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : null;
+
+    if (place.hasShortSummary) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            place.shortSummary!.trim(),
+            key: const ValueKey<String>('swipe-card-place-summary-full-text'),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              height: 1.55,
+              color: BeenHereColors.textPrimary,
+            ),
+          ),
+          if (retryBar != null) ...[
+            const SizedBox(height: 14),
+            retryBar,
+          ],
+        ],
+      );
+    }
+
+    if (retryBar != null) {
+      return retryBar;
+    }
+
+    if (place.hasAiOverviewSummary) {
+      return Text(
+        place.aiOverviewSummary!.trim(),
+        key: const ValueKey<String>('swipe-card-place-ai-overview-summary'),
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          height: 1.55,
+          color: BeenHereColors.textPrimary,
+        ),
+      );
+    }
+
+    return Text(
+      'Bu mekan için henüz özet bilgisi bulunmuyor.',
+      key: const ValueKey<String>('swipe-card-place-summary-empty'),
+      style: TextStyle(
+        fontSize: 13.5,
+        fontWeight: FontWeight.w500,
+        height: 1.5,
+        color: BeenHereColors.textSecondary,
+      ),
+    );
+  }
+
+  Widget _buildAiHeaderRow() {
+    return Row(
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: BeenHereColors.primaryCompass.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Center(
+            child: PhosphorIcon(
+              PhosphorIcons.sparkle(PhosphorIconsStyle.fill),
+              size: 13.5,
+              color: BeenHereColors.secondaryAmber,
+            ),
+          ),
+        ),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            'AI Bakışı',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.1,
+              color: BeenHereColors.textPrimary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAiBulletRow(PlaceAiOverviewBullet bullet, int index) {
+    return Text.rich(
+      TextSpan(
+        style: TextStyle(
+          fontSize: 13.5,
+          height: 1.48,
+          color: BeenHereColors.textPrimary,
+        ),
+        children: [
+          TextSpan(
+            text: '• ',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: BeenHereColors.secondaryAmber,
+            ),
+          ),
+          if (bullet.title.isNotEmpty)
+            TextSpan(
+              text: bullet.text.isNotEmpty ? '${bullet.title}: ' : bullet.title,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          if (bullet.text.isNotEmpty)
+            TextSpan(
+              text: bullet.text,
+              style: const TextStyle(fontWeight: FontWeight.w400),
+            ),
+        ],
+      ),
+      key: ValueKey<String>('swipe-card-place-ai-overview-bullet-$index'),
+    );
+  }
+
+  Widget _buildAiSourceChip(PlaceAiOverviewSource source) {
+    final label = source.title.isNotEmpty ? source.title : source.url;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 260),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: BeenHereColors.surface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: BeenHereColors.borderSubtle),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PhosphorIcon(
+              PhosphorIcons.linkSimple(PhosphorIconsStyle.bold),
+              size: 11.5,
+              color: BeenHereColors.textSecondary,
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: BeenHereColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final place = widget.place;
+    final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.78;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final metaParts = <String>[
+      if (place.formattedLocation.isNotEmpty) place.formattedLocation,
+      'Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
+    ];
+
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (context, _) {
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxSheetHeight),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              key: const ValueKey<String>('swipe-card-place-summary-sheet'),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                10,
+                20,
+                bottomInset > 0 ? 16 : 22,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: BeenHereColors.borderSubtle,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              place.name,
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: BeenHereColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              metaParts.join(' • '),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: BeenHereColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Material(
+                        color: BeenHereColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          key: const ValueKey<String>(
+                            'swipe-card-place-summary-close-button',
+                          ),
+                          onTap: widget.onClose,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: BeenHereColors.borderSubtle,
+                              ),
+                            ),
+                            child: Center(
+                              child: PhosphorIcon(
+                                PhosphorIcons.x(PhosphorIconsStyle.bold),
+                                size: 16,
+                                color: BeenHereColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Divider(
+                    height: 1,
+                    color: BeenHereColors.borderSubtle,
+                  ),
+                  const SizedBox(height: 14),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      child: _buildPrimaryOrFallbackBody(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
