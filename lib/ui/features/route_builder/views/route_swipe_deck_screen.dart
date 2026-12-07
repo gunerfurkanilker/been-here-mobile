@@ -1233,17 +1233,13 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     _startSwipeOutAnimation(isRight: isRight);
   }
 
-  Future<void> _showRouteSettingsSheet(
-    BuildContext context, {
-    int initialTabIndex = 0,
-  }) async {
+  Future<void> _showRouteSettingsSheet(BuildContext context) async {
     HapticFeedback.selectionClick();
     final vm = widget.viewModel;
     final initialCountryCodes = Set<String>.from(
       vm.effectiveSelectedCountryCodes,
     );
     final initialCityKeys = Set<String>.from(vm.selectedCityKeys);
-    bool switchedToPrivateTours = false;
 
     try {
       await showModalBottomSheet<void>(
@@ -1258,14 +1254,8 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         builder: (sheetContext) {
           return _RouteSettingsSheetContent(
             viewModel: vm,
-            initialTabIndex: initialTabIndex,
             onApply: () => Navigator.of(sheetContext).pop(),
             onClose: () => Navigator.of(sheetContext).pop(),
-            onOpenPrivateTours: () {
-              switchedToPrivateTours = true;
-              Navigator.of(sheetContext).pop();
-              vm.openPrivateToursRedirect();
-            },
           );
         },
       );
@@ -1273,7 +1263,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       vm.clearManualLocationSearch();
     }
 
-    if (!mounted || switchedToPrivateTours) return;
+    if (!mounted) return;
 
     final currentCountryCodes = vm.effectiveSelectedCountryCodes;
     final currentCityKeys = vm.selectedCityKeys;
@@ -1395,410 +1385,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
               ),
             ),
           ],
-        );
-      },
-    );
-  }
-
-  void _showTravelerFilterSheet(BuildContext context) {
-    HapticFeedback.selectionClick();
-    if (widget.viewModel.isSwipeDeckRemoteEnabled) {
-      unawaited(widget.viewModel.ensureDeckTravelersLoaded());
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: BeenHereColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        return ListenableBuilder(
-          listenable: widget.viewModel,
-          builder: (ctx, _) {
-            final vm = widget.viewModel;
-            final isLocal = vm.deckTravelerScope == DeckTravelerScope.local;
-            final displayed = vm.displayedDeckTravelers;
-            final scopeSubtitle = isLocal
-                ? (vm.selectedLocalCountriesLabel.isNotEmpty
-                    ? '${vm.selectedLocalCountriesLabel} yerel gezginleri'
-                    : 'Tüm yerel gezginler')
-                : 'Dünya genelinden tüm doğrulanmış gezginler';
-
-            return SafeArea(
-              key: const ValueKey<String>('swipe-deck-traveler-sheet'),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Üst Başlık & Temizle
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Gezgin Seçimi',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: BeenHereColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            key: const ValueKey<String>(
-                              'traveler-sheet-clear-button',
-                            ),
-                            onPressed: vm.activeDeckTravelers.isNotEmpty
-                                ? () {
-                                    HapticFeedback.lightImpact();
-                                    vm.clearDeckTravelerFilters();
-                                  }
-                                : null,
-                            child: const Text('Temizle'),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      // 2'li Kapsam Seçici (Varsayılan: Yerel Gezginler)
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: BeenHereColors.background,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: BeenHereColors.borderSubtle,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: _TravelerScopeSegmentButton(
-                                buttonKey: const ValueKey<String>(
-                                  'traveler-scope-local',
-                                ),
-                                label: 'Yerel Gezginler',
-                                icon: PhosphorIcons.mapPin(
-                                  PhosphorIconsStyle.duotone,
-                                ),
-                                isSelected: isLocal,
-                                accentColor: BeenHereColors.verifiedEmerald,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  vm.setDeckTravelerScope(
-                                    DeckTravelerScope.local,
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: _TravelerScopeSegmentButton(
-                                buttonKey: const ValueKey<String>(
-                                  'traveler-scope-global',
-                                ),
-                                label: 'Global Gezginler',
-                                icon: PhosphorIcons.globeHemisphereWest(
-                                  PhosphorIconsStyle.duotone,
-                                ),
-                                isSelected: !isLocal,
-                                accentColor: BeenHereColors.primaryCompass,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  vm.setDeckTravelerScope(
-                                    DeckTravelerScope.global,
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      // Kapsam Alt Bilgisi
-                      Row(
-                        children: [
-                          PhosphorIcon(
-                            isLocal
-                                ? PhosphorIcons.compass(
-                                    PhosphorIconsStyle.duotone,
-                                  )
-                                : PhosphorIcons.globeHemisphereWest(
-                                    PhosphorIconsStyle.duotone,
-                                  ),
-                            size: 15,
-                            color: isLocal
-                                ? BeenHereColors.verifiedEmerald
-                                : BeenHereColors.primaryCompass,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              scopeSubtitle,
-                              key: const ValueKey<String>(
-                                'traveler-scope-subtitle',
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: BeenHereColors.textSecondary,
-                                height: 1.3,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Gezgin Listesi, Yükleniyor, Hata veya Boş Durum Kartı
-                      Flexible(
-                        child: vm.isLoadingDeckTravelers && displayed.isEmpty
-                            ? const Padding(
-                                key: ValueKey<String>(
-                                  'swipe-deck-travelers-loading',
-                                ),
-                                padding: EdgeInsets.symmetric(vertical: 28),
-                                child: Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 28,
-                                        height: 28,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.6,
-                                        ),
-                                      ),
-                                      SizedBox(height: 10),
-                                      Text(
-                                        'Gezginler yükleniyor...',
-                                        style: TextStyle(fontSize: 12.5),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              )
-                            : vm.deckTravelersErrorMessage != null &&
-                                    displayed.isEmpty
-                                ? SingleChildScrollView(
-                                    child: Container(
-                                      padding: const EdgeInsets.all(18),
-                                      decoration: BoxDecoration(
-                                        color: BeenHereColors.background,
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(
-                                          color: BeenHereColors.borderSubtle,
-                                        ),
-                                      ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          PhosphorIcon(
-                                            PhosphorIcons.warningCircle(
-                                              PhosphorIconsStyle.duotone,
-                                            ),
-                                            size: 32,
-                                            color:
-                                                BeenHereColors.primaryCompass,
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            vm.deckTravelersErrorMessage!,
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: BeenHereColors.textPrimary,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 10),
-                                          FilledButton.tonal(
-                                            key: const ValueKey<String>(
-                                              'swipe-deck-travelers-retry-button',
-                                            ),
-                                            onPressed: () {
-                                              HapticFeedback.selectionClick();
-                                              unawaited(vm.loadDeckTravelers());
-                                            },
-                                            child: const Text('Tekrar Dene'),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  )
-                                : displayed.isEmpty
-                                    ? SingleChildScrollView(
-                                        child: Container(
-                                          padding: const EdgeInsets.all(18),
-                                          decoration: BoxDecoration(
-                                            color: BeenHereColors.background,
-                                            borderRadius:
-                                                BorderRadius.circular(16),
-                                            border: Border.all(
-                                              color:
-                                                  BeenHereColors.borderSubtle,
-                                            ),
-                                          ),
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              PhosphorIcon(
-                                                PhosphorIcons
-                                                    .globeHemisphereWest(
-                                                  PhosphorIconsStyle.duotone,
-                                                ),
-                                                size: 34,
-                                                color: BeenHereColors
-                                                    .primaryCompass,
-                                              ),
-                                              const SizedBox(height: 10),
-                                              Text(
-                                                isLocal
-                                                    ? 'Seçili ülkeler için yerel gezgin bulunamadı'
-                                                    : 'Henüz doğrulanmış gezgin bulunamadı',
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontSize: 13.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: BeenHereColors
-                                                      .textPrimary,
-                                                ),
-                                              ),
-                                              if (isLocal) ...[
-                                                const SizedBox(height: 6),
-                                                Text(
-                                                  'Dünya genelinden tüm doğrulanmış gezginlerin mekanlarını keşfetmek için global gezginlere geçebilirsiniz.',
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: BeenHereColors
-                                                        .textSecondary,
-                                                    height: 1.35,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 12),
-                                                FilledButton.tonal(
-                                                  key: const ValueKey<String>(
-                                                    'traveler-empty-switch-global-button',
-                                                  ),
-                                                  onPressed: () {
-                                                    HapticFeedback
-                                                        .selectionClick();
-                                                    vm.setDeckTravelerScope(
-                                                      DeckTravelerScope.global,
-                                                    );
-                                                  },
-                                                  style: FilledButton.styleFrom(
-                                                    backgroundColor:
-                                                        BeenHereColors
-                                                            .primaryCompass
-                                                            .withValues(
-                                                      alpha: 0.16,
-                                                    ),
-                                                    foregroundColor:
-                                                        BeenHereColors
-                                                            .primaryCompass,
-                                                    shape:
-                                                        RoundedRectangleBorder(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                        12,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  child: const Text(
-                                                    'Global Gezginleri Göster',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                        ),
-                                      )
-                                    : ListView.separated(
-                                shrinkWrap: true,
-                                padding: const EdgeInsets.only(bottom: 8),
-                                itemCount: displayed.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 8),
-                                itemBuilder: (_, idx) {
-                                  final traveler = displayed[idx];
-                                  final isSelected = vm.activeDeckTravelers
-                                      .contains(traveler.displayName);
-                                  return _DeckTravelerOptionCard(
-                                    cardKey: ValueKey<String>(
-                                      'traveler-option-${traveler.id}',
-                                    ),
-                                    traveler: traveler,
-                                    isSelected: isSelected,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      vm.toggleDeckTravelerFilter(
-                                        traveler.displayName,
-                                      );
-                                    },
-                                  );
-                                },
-                              ),
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      // Alt Onay Butonu
-                      SizedBox(
-                        width: double.infinity,
-                        height: 44,
-                        child: FilledButton(
-                          key: const ValueKey<String>(
-                            'traveler-sheet-apply-button',
-                          ),
-                          onPressed: () => Navigator.of(sheetContext).pop(),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: BeenHereColors.verifiedEmerald,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: Text(
-                            'Gezginleri Uygula (${vm.remainingDeckPlaces.length} Mekan)',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
         );
       },
     );
@@ -2774,11 +2360,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 10),
-        _DeckTravelerFilterControl(
-          viewModel: vm,
-          onTap: () => _showTravelerFilterSheet(context),
         ),
       ],
     );
@@ -3966,473 +3547,16 @@ class _CircularCornerButton extends StatelessWidget {
   }
 }
 
-class _FilterToggleChip extends StatelessWidget {
-  const _FilterToggleChip({
-    required this.chipKey,
-    required this.label,
-    required this.isSelected,
-    required this.accentColor,
-    required this.onTap,
-  });
-
-  final Key chipKey;
-  final String label;
-  final bool isSelected;
-  final Color accentColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: isSelected
-          ? accentColor.withValues(alpha: 0.18)
-          : BeenHereColors.background,
-      borderRadius: BorderRadius.circular(11),
-      child: InkWell(
-        key: chipKey,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        borderRadius: BorderRadius.circular(11),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: isSelected ? accentColor : BeenHereColors.borderSubtle,
-              width: isSelected ? 1.2 : 0.9,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (isSelected) ...[
-                Icon(
-                  Icons.check_rounded,
-                  size: 14,
-                  color: accentColor,
-                ),
-                const SizedBox(width: 5),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                    color: isSelected ? accentColor : BeenHereColors.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Sol üstteki kategori butonunun hemen altında yer alan ayrı Gezgin Filtresi butonu.
-/// - Seçim yokken: yalnızca içi boş (outline) insan figürü ikonu (`44x44` cam buton).
-/// - Seçim varken: dolu insan figürü + emerald vurgu çerçevesi ve yanında kompakt özet pill.
-class _DeckTravelerFilterControl extends StatelessWidget {
-  const _DeckTravelerFilterControl({
-    required this.viewModel,
-    required this.onTap,
-  });
-
-  final RouteBuilderViewModel viewModel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasSelection = viewModel.activeDeckTravelers.isNotEmpty;
-    final accent = BeenHereColors.verifiedEmerald;
-
-    final squareButton = Tooltip(
-      message: hasSelection
-          ? 'Gezgin Seçimi (${viewModel.activeDeckTravelerSummaryLabel})'
-          : 'Gezgin Seçimi',
-      child: Material(
-        color: hasSelection
-            ? Colors.black.withValues(alpha: 0.64)
-            : Colors.black.withValues(alpha: 0.52),
-        borderRadius: BorderRadius.circular(13),
-        child: InkWell(
-          key: const ValueKey<String>('swipe-deck-traveler-filter-button'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(13),
-          child: Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(
-                color: hasSelection
-                    ? accent
-                    : Colors.white.withValues(alpha: 0.35),
-                width: hasSelection ? 1.5 : 1.1,
-              ),
-            ),
-            child: Center(
-              child: PhosphorIcon(
-                hasSelection
-                    ? PhosphorIcons.user(PhosphorIconsStyle.fill)
-                    : PhosphorIcons.user(PhosphorIconsStyle.regular),
-                size: 20,
-                color: hasSelection ? accent : Colors.white,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    if (!hasSelection) {
-      return squareButton;
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        squareButton,
-        const SizedBox(width: 8),
-        Flexible(
-          child: Material(
-            color: Colors.black.withValues(alpha: 0.58),
-            borderRadius: BorderRadius.circular(11),
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(11),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(
-                    color: accent.withValues(alpha: 0.72),
-                    width: 1.1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: accent,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        viewModel.activeDeckTravelerSummaryLabel,
-                        key: const ValueKey<String>(
-                          'swipe-deck-active-traveler-label',
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Gezgin Seçimi alt çekmecesindeki 2'li Yerel / Global kapsam seçici butonu
-class _TravelerScopeSegmentButton extends StatelessWidget {
-  const _TravelerScopeSegmentButton({
-    required this.buttonKey,
-    required this.label,
-    required this.icon,
-    required this.isSelected,
-    required this.accentColor,
-    required this.onTap,
-  });
-
-  final Key buttonKey;
-  final String label;
-  final PhosphorIconData icon;
-  final bool isSelected;
-  final Color accentColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: isSelected
-          ? accentColor.withValues(alpha: 0.16)
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        key: buttonKey,
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected ? accentColor : Colors.transparent,
-              width: 1.1,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              PhosphorIcon(
-                icon,
-                size: 16,
-                color: isSelected ? accentColor : BeenHereColors.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                    color:
-                        isSelected ? accentColor : BeenHereColors.textSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Gezgin Seçimi alt çekmecesindeki tekil gezgin seçim kartı
-class _DeckTravelerOptionCard extends StatelessWidget {
-  const _DeckTravelerOptionCard({
-    required this.cardKey,
-    required this.traveler,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  final Key cardKey;
-  final DeckTravelerItem traveler;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = BeenHereColors.verifiedEmerald;
-
-    return Material(
-      color: isSelected
-          ? accent.withValues(alpha: 0.10)
-          : BeenHereColors.background,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        key: cardKey,
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isSelected ? accent : BeenHereColors.borderSubtle,
-              width: isSelected ? 1.35 : 0.9,
-            ),
-          ),
-          child: Row(
-            children: [
-              // Sol: Avatar (fotoğraf veya baş harf) + bayrak rozeti
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isSelected
-                            ? accent.withValues(alpha: 0.22)
-                            : BeenHereColors.surface,
-                        border: Border.all(
-                          color: isSelected
-                              ? accent
-                              : BeenHereColors.borderSubtle,
-                          width: 1.1,
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      alignment: Alignment.center,
-                      child: traveler.avatarUrl.isNotEmpty
-                          ? Image.network(
-                              traveler.avatarUrl,
-                              fit: BoxFit.cover,
-                              width: 42,
-                              height: 42,
-                              errorBuilder: (_, _, _) => Text(
-                                traveler.initials,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: isSelected
-                                      ? accent
-                                      : BeenHereColors.textPrimary,
-                                ),
-                              ),
-                            )
-                          : Text(
-                              traveler.initials,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: isSelected
-                                    ? accent
-                                    : BeenHereColors.textPrimary,
-                              ),
-                            ),
-                    ),
-                    Positioned(
-                      right: -1,
-                      bottom: -1,
-                      child: Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          color: BeenHereColors.surface,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: BeenHereColors.borderSubtle,
-                            width: 0.8,
-                          ),
-                        ),
-                        child: Text(
-                          traveler.flagEmoji,
-                          style: const TextStyle(fontSize: 11, height: 1.0),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 12),
-
-              // Orta: Gezgin adı, konum + rütbe, rota sayısı
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      traveler.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: BeenHereColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      traveler.locationAndRankLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: BeenHereColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${traveler.routesCount} Rota',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: isSelected ? accent : BeenHereColors.goldLeague,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 10),
-
-              // Sağ: Çoklu seçim tik göstergesi
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isSelected ? accent : Colors.transparent,
-                  border: Border.all(
-                    color: isSelected ? accent : BeenHereColors.borderSubtle,
-                    width: 1.4,
-                  ),
-                ),
-                child: isSelected
-                    ? const Icon(
-                        Icons.check_rounded,
-                        size: 15,
-                        color: Colors.white,
-                      )
-                    : null,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// =============================================================================
-// SADELEŞTİRİLMİŞ 2 SEKMELİ "MEKAN FİLTRESİ" ÇEKMECESİ
-// Sekmeler: Konum | Kaynak
-// =============================================================================
 class _RouteSettingsSheetContent extends StatefulWidget {
   const _RouteSettingsSheetContent({
     required this.viewModel,
-    required this.initialTabIndex,
     required this.onApply,
     required this.onClose,
-    required this.onOpenPrivateTours,
   });
 
   final RouteBuilderViewModel viewModel;
-  final int initialTabIndex;
   final VoidCallback onApply;
   final VoidCallback onClose;
-  final VoidCallback onOpenPrivateTours;
 
   @override
   State<_RouteSettingsSheetContent> createState() =>
@@ -4441,13 +3565,6 @@ class _RouteSettingsSheetContent extends StatefulWidget {
 
 class _RouteSettingsSheetContentState
     extends State<_RouteSettingsSheetContent> {
-  late int _activeTabIndex;
-
-  @override
-  void initState() {
-    super.initState();
-    _activeTabIndex = widget.initialTabIndex.clamp(0, 1);
-  }
 
   Future<void> _confirmResetSwipeDeckProgress(BuildContext context) async {
     final vm = widget.viewModel;
@@ -4494,7 +3611,7 @@ class _RouteSettingsSheetContentState
             ],
           ),
           content: Text(
-            'Şu ana kadar sağa (${vm.selectedDeckPlaces.length}) ve sola (${vm.dismissedDeckPlaces.length}) kaydırdığınız mekan seçimleri ve günlük planınız sıfırlanacak. Konum ve kaynak ayarlarınız korunacaktır.',
+            'Şu ana kadar sağa (${vm.selectedDeckPlaces.length}) ve sola (${vm.dismissedDeckPlaces.length}) kaydırdığınız mekan seçimleri ve günlük planınız sıfırlanacak. Konum ayarlarınız korunacaktır.',
             style: TextStyle(
               fontSize: 13.5,
               height: 1.45,
@@ -4537,24 +3654,6 @@ class _RouteSettingsSheetContentState
     );
   }
 
-  Widget _buildTabBody(BuildContext context, RouteBuilderViewModel vm) {
-    switch (_activeTabIndex) {
-      case 0:
-        return RouteLocationsSelectorBody(
-          key: const ValueKey<String>('route-settings-body-locations'),
-          viewModel: vm,
-        );
-      case 1:
-      default:
-        return _RouteSettingsSourceTabBody(
-          key: const ValueKey<String>('route-settings-body-source'),
-          viewModel: vm,
-          onOpenPrivateTours: widget.onOpenPrivateTours,
-          onTapResetDeck: () => _confirmResetSwipeDeckProgress(context),
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -4572,26 +3671,6 @@ class _RouteSettingsSheetContentState
         final maxAvailableHeight =
             (viewportHeight - viewInsetsBottom).clamp(260.0, viewportHeight);
         final targetHeight = maxAvailableHeight.toDouble();
-
-        final tabs = <({
-          int index,
-          Key key,
-          String label,
-          PhosphorIconData icon,
-        })>[
-          (
-            index: 0,
-            key: const ValueKey<String>('route-settings-tab-locations'),
-            label: 'Konum',
-            icon: PhosphorIcons.mapPin(PhosphorIconsStyle.duotone),
-          ),
-          (
-            index: 1,
-            key: const ValueKey<String>('route-settings-tab-source'),
-            label: 'Kaynak',
-            icon: PhosphorIcons.slidersHorizontal(PhosphorIconsStyle.duotone),
-          ),
-        ];
 
         return Padding(
           padding: EdgeInsets.only(bottom: viewInsetsBottom),
@@ -4631,6 +3710,30 @@ class _RouteSettingsSheetContentState
                             ),
                           ),
                         ),
+                        if (vm.selectedDeckPlaces.isNotEmpty ||
+                            vm.dismissedDeckPlaces.isNotEmpty)
+                          TextButton.icon(
+                            key: const ValueKey<String>(
+                              'route-settings-reset-deck-button',
+                            ),
+                            onPressed: () =>
+                                _confirmResetSwipeDeckProgress(context),
+                            icon: PhosphorIcon(
+                              PhosphorIcons.arrowCounterClockwise(
+                                PhosphorIconsStyle.bold,
+                              ),
+                              size: 14,
+                              color: BeenHereColors.textSecondary,
+                            ),
+                            label: Text(
+                              'Seçimleri Sıfırla',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: BeenHereColors.textSecondary,
+                              ),
+                            ),
+                          ),
                         IconButton(
                           key: const ValueKey<String>(
                             'route-settings-close-button',
@@ -4646,95 +3749,16 @@ class _RouteSettingsSheetContentState
                     ),
                   ),
 
-                  // 2 Kompakt Sekme Çubuğu (Konum | Kaynak)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      children: [
-                        for (int idx = 0; idx < tabs.length; idx++) ...[
-                          if (idx > 0) const SizedBox(width: 8),
-                          Expanded(
-                            child: Builder(
-                              builder: (_) {
-                                final tab = tabs[idx];
-                                final isSelected = _activeTabIndex == tab.index;
-                                return Material(
-                                  color: isSelected
-                                      ? accent
-                                      : BeenHereColors.background,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: InkWell(
-                                    key: tab.key,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      FocusManager.instance.primaryFocus
-                                          ?.unfocus();
-                                      setState(
-                                        () => _activeTabIndex = tab.index,
-                                      );
-                                    },
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: Container(
-                                      height: 44,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: isSelected
-                                              ? accent
-                                              : BeenHereColors.borderSubtle,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          PhosphorIcon(
-                                            tab.icon,
-                                            size: 16,
-                                            color: isSelected
-                                                ? primaryFg
-                                                : BeenHereColors.textSecondary,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Flexible(
-                                            child: Text(
-                                              tab.label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w800,
-                                                color: isSelected
-                                                    ? primaryFg
-                                                    : BeenHereColors
-                                                        .textPrimary,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
                   Divider(height: 1, color: BeenHereColors.borderSubtle),
 
-                  // Aktif Sekme Gövdesi
                   Expanded(
                     child: ClipRect(
-                      child: _buildTabBody(ctx, vm),
+                      child: RouteLocationsSelectorBody(
+                        key: const ValueKey<String>(
+                          'route-settings-body-locations',
+                        ),
+                        viewModel: vm,
+                      ),
                     ),
                   ),
 
@@ -4814,170 +3838,6 @@ class _RouteSettingsSheetContentState
           ),
         );
       },
-    );
-  }
-}
-
-class _RouteSettingsSourceTabBody extends StatelessWidget {
-  const _RouteSettingsSourceTabBody({
-    super.key,
-    required this.viewModel,
-    required this.onOpenPrivateTours,
-    required this.onTapResetDeck,
-  });
-
-  final RouteBuilderViewModel viewModel;
-  final VoidCallback onOpenPrivateTours;
-  final VoidCallback onTapResetDeck;
-
-  @override
-  Widget build(BuildContext context) {
-    final vm = viewModel;
-    final isDark = BeenHereThemeController.instance.isDark;
-    final dangerColor =
-        isDark ? const Color(0xFFFF8A80) : const Color(0xFFC62828);
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: BeenHereColors.background,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: BeenHereColors.borderSubtle),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Rota Kaynakları & Tur Şirketleri',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: BeenHereColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    key: const ValueKey<String>('filter-sheet-reset-button'),
-                    onPressed: vm.resetDeckFilters,
-                    child: const Text('Varsayılan'),
-                  ),
-                ],
-              ),
-              Text(
-                'Filtreler çoklu şekilde seçilebilir. Tur şirketleri seçilirse özel turlar sayfasına geçilir.',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.38,
-                  color: BeenHereColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _FilterToggleChip(
-                    chipKey: const ValueKey<String>('filter-source-original'),
-                    label: 'Özgün Rota',
-                    isSelected: vm.activeDeckSourceModes.contains(
-                      RouteDeckSourceMode.originalRoute,
-                    ),
-                    accentColor: BeenHereColors.verifiedEmerald,
-                    onTap: () => vm.toggleDeckSourceMode(
-                      RouteDeckSourceMode.originalRoute,
-                    ),
-                  ),
-                  _FilterToggleChip(
-                    chipKey: const ValueKey<String>('filter-source-traveler'),
-                    label: 'Gezgin Rotaları',
-                    isSelected: vm.activeDeckSourceModes.contains(
-                      RouteDeckSourceMode.travelerRoutes,
-                    ),
-                    accentColor: BeenHereColors.primaryCompass,
-                    onTap: () => vm.toggleDeckSourceMode(
-                      RouteDeckSourceMode.travelerRoutes,
-                    ),
-                  ),
-                  _FilterToggleChip(
-                    chipKey: const ValueKey<String>(
-                      'filter-source-private-tours',
-                    ),
-                    label: 'Özel Turlar (Tur Şirketleri) ↗',
-                    isSelected: false,
-                    accentColor: BeenHereColors.goldLeague,
-                    onTap: onOpenPrivateTours,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        if (vm.hasSwipedDeckProgress) ...[
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: dangerColor.withValues(alpha: isDark ? 0.12 : 0.08),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: dangerColor.withValues(alpha: 0.35)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Seçili (${vm.selectedDeckPlaces.length}) ve geçilen (${vm.dismissedDeckPlaces.length}) mekanları sıfırlayıp sıfırdan başlayabilirsiniz.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.38,
-                    color: BeenHereColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  key: const ValueKey<String>(
-                    'route-settings-reset-deck-button',
-                  ),
-                  onPressed: onTapResetDeck,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: dangerColor,
-                    side: BorderSide(
-                      color: dangerColor.withValues(alpha: 0.6),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: PhosphorIcon(
-                    PhosphorIcons.arrowCounterClockwise(
-                      PhosphorIconsStyle.bold,
-                    ),
-                    size: 16,
-                    color: dangerColor,
-                  ),
-                  label: const Text(
-                    'Mekan Seçimlerini Sıfırla',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
     );
   }
 }
