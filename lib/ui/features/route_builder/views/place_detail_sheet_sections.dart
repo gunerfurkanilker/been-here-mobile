@@ -232,7 +232,7 @@ class PlaceDetailStat {
   final String keyName;
 }
 
-/// "Ort. Süre / Kapanış / Kuruluş" istatistik kartları.
+/// "Ort. Süre / Kapanış" istatistik kartları.
 class PlaceDetailStatsRow extends StatelessWidget {
   const PlaceDetailStatsRow({super.key, required this.stats});
 

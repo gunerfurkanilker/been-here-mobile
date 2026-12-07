@@ -5379,13 +5379,6 @@ class _SwipePlaceSummarySheetContentState
           value: closing,
           keyName: 'closing',
         ),
-      if (detail.foundedYear != null)
-        PlaceDetailStat(
-          icon: PhosphorIcons.bank(PhosphorIconsStyle.regular),
-          label: 'Kuruluş',
-          value: '${detail.foundedYear}',
-          keyName: 'founded',
-        ),
     ];
   }
 
