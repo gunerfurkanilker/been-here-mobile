@@ -13,7 +13,6 @@ class PlaceDetailInfo {
     this.address,
     this.latitude,
     this.longitude,
-    this.foundedYear,
     this.utcOffsetMinutes,
     this.weekdayDescriptions = const <String>[],
     this.openingPeriods = const <PlaceOpeningPeriod>[],
@@ -36,7 +35,6 @@ class PlaceDetailInfo {
   final String? address;
   final double? latitude;
   final double? longitude;
-  final int? foundedYear;
 
   /// Google `utcOffsetMinutes`. Bilinmiyorsa "Şu An Açık" rozeti gösterilmez,
   /// çünkü kullanıcının saat dilimi mekanınkiyle aynı olmayabilir.
@@ -155,7 +153,6 @@ class PlaceDetailInfo {
       address: address,
       latitude: lat,
       longitude: lng,
-      foundedYear: _parseInt(json['founded_year']),
       utcOffsetMinutes: _parseInt(raw['utcOffsetMinutes']),
       weekdayDescriptions: List<String>.unmodifiable(weekdayDescriptions),
       openingPeriods: List<PlaceOpeningPeriod>.unmodifiable(periods),

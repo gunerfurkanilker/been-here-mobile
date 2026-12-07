@@ -104,7 +104,6 @@ void main() {
       expect(d.gallery.map((p) => p.author), ['Mehmet Yücel', null]);
       expect(d.vibes, ['Strudel & Pasta', 'Dışarıda Oturma']);
       expect(d.warnings.single.votes, 9);
-      expect(d.foundedYear, isNull);
     });
 
     test('mekan saatine göre açık/kapalı ve kapanış saatini hesaplar', () {
@@ -204,10 +203,6 @@ void main() {
       expect(find.text('Mekan Özeti'), findsOneWidget);
       expect(find.text('Strudel & Pasta'), findsOneWidget);
       expect(find.text('2 görsel'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('place-detail-stat-founded')),
-        findsNothing,
-      );
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('place-detail-opening-hours')),
