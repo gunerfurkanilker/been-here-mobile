@@ -11052,7 +11052,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(longSummary), findsOneWidget);
-        expect(find.text('Türkiye, İstanbul • Ortalama 2 sa'), findsOneWidget);
+        expect(find.text('İstanbul · Türkiye'), findsOneWidget);
+        expect(find.text('2 sa'), findsOneWidget);
 
         // Sheet kapatılır
         await tester.tap(
@@ -11404,7 +11405,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('AI Bakışı'), findsOneWidget);
+        expect(find.text('Mekan Özeti'), findsOneWidget);
         expect(
           find.byKey(
             const ValueKey<String>('swipe-card-place-ai-overview-summary'),
@@ -11968,7 +11969,7 @@ void main() {
         );
         expect(fallbackSummaryFinder, findsOneWidget);
         expect(find.text(neueBurgShortSummary), findsOneWidget);
-        expect(find.text('AI Bakışı yüklenemedi'), findsOneWidget);
+        expect(find.text('Mekan özeti yüklenemedi'), findsOneWidget);
         expect(retryFinder, findsOneWidget);
         expect(find.text('Tekrar Dene'), findsOneWidget);
 
