@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
 import 'json_parsing_utils.dart';
+import 'place_detail_info.dart';
+
+export 'place_detail_info.dart';
 
 /// Mekan kaydırma destesinin kaynak modları (Özgün Rota ve Gezgin Rotaları çoklu seçilebilir)
 enum RouteDeckSourceMode {
@@ -152,6 +155,7 @@ class SwipeDeckPlaceItem {
     this.estimatedDurationMinutes = 90,
     this.shortSummary,
     this.aiOverviewSummary,
+    this.detail = PlaceDetailInfo.empty,
   });
 
   final String id;
@@ -167,6 +171,9 @@ class SwipeDeckPlaceItem {
   final int estimatedDurationMinutes;
   final String? shortSummary;
   final String? aiOverviewSummary;
+
+  /// Mekan detay sheet'i için ek bilgiler (kategori, puan, adres, saatler...).
+  final PlaceDetailInfo detail;
 
   factory SwipeDeckPlaceItem.fromJson(Map<String, dynamic> json) {
     final id = (json['id'] ?? '').toString().trim();
@@ -231,6 +238,7 @@ class SwipeDeckPlaceItem {
       estimatedDurationMinutes: estimatedDurationMinutes,
       shortSummary: shortSummary,
       aiOverviewSummary: aiOverviewSummary,
+      detail: PlaceDetailInfo.fromJson(json),
     );
   }
 
