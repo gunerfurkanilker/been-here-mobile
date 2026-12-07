@@ -555,3 +555,45 @@ class RoutePrivateDocumentItem {
     );
   }
 }
+
+/// "Elle Mekan Arama" Google araması için tek bir konum hedefi.
+/// [city] boşsa ülke genelinde aranır (ör. ülkenin tüm şehirleri seçiliyken).
+class DeckSearchLocation {
+  const DeckSearchLocation({
+    required this.countryCode,
+    required this.label,
+    this.city,
+  });
+
+  final String countryCode;
+  final String? city;
+
+  /// Kullanıcıya gösterilen ad ("Almanya" veya "Paris").
+  final String label;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'country_code': countryCode,
+        if (city != null && city!.trim().isNotEmpty) 'city': city!.trim(),
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeckSearchLocation &&
+      other.countryCode == countryCode &&
+      other.city == city &&
+      other.label == label;
+
+  @override
+  int get hashCode => Object.hash(countryCode, city, label);
+}
+
+/// `POST /routes/discovery-deck/google-search` yanıtı.
+class DeckGoogleSearchResult {
+  const DeckGoogleSearchResult({
+    required this.places,
+    required this.searchedLocationLabels,
+  });
+
+  final List<SwipeDeckPlaceItem> places;
+  final List<String> searchedLocationLabels;
+}

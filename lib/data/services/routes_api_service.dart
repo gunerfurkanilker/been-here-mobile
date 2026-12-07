@@ -84,6 +84,51 @@ class RoutesApiService {
         .toList(growable: false);
   }
 
+  /// `POST /routes/discovery-deck/google-search`
+  ///
+  /// Elle Mekan Arama'da DB'de bulunamayan mekanı, kullanıcı "Ara" butonuna
+  /// bastığında destede seçili konumlarda Google Places'ta arar. Bulunan
+  /// mekanlar backend'de DB'ye kaydedilir ve deste kart formatında döner.
+  Future<DeckGoogleSearchResult> searchDeckPlacesOnGoogle({
+    required String query,
+    required List<DeckSearchLocation> locations,
+    String lang = 'tr',
+  }) async {
+    final trimmedLang = lang.trim().isNotEmpty ? lang.trim() : 'tr';
+    final payload = await apiClient.post(
+      '/routes/discovery-deck/google-search',
+      body: <String, dynamic>{
+        'q': query.trim(),
+        'lang': trimmedLang,
+        'locations': locations.map((l) => l.toJson()).toList(growable: false),
+      },
+    );
+
+    final map = _requireMap(payload, '/routes/discovery-deck/google-search');
+    final rawItems = map['items'] is List ? map['items'] as List : const [];
+    final places = rawItems
+        .whereType<Map>()
+        .map(
+          (item) => SwipeDeckPlaceItem.fromJson(
+            Map<String, dynamic>.from(item),
+          ),
+        )
+        .where((place) => place.id.isNotEmpty)
+        .toList(growable: false);
+    final rawLocations =
+        map['searched_locations'] is List ? map['searched_locations'] as List : const [];
+    final labels = rawLocations
+        .whereType<Map>()
+        .map((l) => (l['label'] ?? '').toString().trim())
+        .where((l) => l.isNotEmpty)
+        .toList(growable: false);
+
+    return DeckGoogleSearchResult(
+      places: places,
+      searchedLocationLabels: labels,
+    );
+  }
+
   /// `GET /routes/deck-travelers`
   ///
   /// Swipe & Pick Gezgin Filtresi çekmecesi için güvenilir yerel (`LOCAL`) veya
