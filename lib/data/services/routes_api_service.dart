@@ -87,11 +87,11 @@ class RoutesApiService {
   /// `POST /routes/discovery-deck/google-search`
   ///
   /// Elle Mekan Arama'da DB'de bulunamayan mekanı, kullanıcı "Ara" butonuna
-  /// bastığında destede seçili konumlarda Google Places'ta arar. Bulunan
+  /// bastığında destede seçili ülkelerde Google Places'ta arar. Bulunan
   /// mekanlar backend'de DB'ye kaydedilir ve deste kart formatında döner.
   Future<DeckGoogleSearchResult> searchDeckPlacesOnGoogle({
     required String query,
-    required List<DeckSearchLocation> locations,
+    required Iterable<String> countryCodes,
     String lang = 'tr',
   }) async {
     final trimmedLang = lang.trim().isNotEmpty ? lang.trim() : 'tr';
@@ -100,7 +100,11 @@ class RoutesApiService {
       body: <String, dynamic>{
         'q': query.trim(),
         'lang': trimmedLang,
-        'locations': locations.map((l) => l.toJson()).toList(growable: false),
+        'country_codes': countryCodes
+            .map((c) => c.trim().toUpperCase())
+            .where((c) => c.isNotEmpty)
+            .toSet()
+            .toList(growable: false),
       },
     );
 
@@ -115,9 +119,9 @@ class RoutesApiService {
         )
         .where((place) => place.id.isNotEmpty)
         .toList(growable: false);
-    final rawLocations =
-        map['searched_locations'] is List ? map['searched_locations'] as List : const [];
-    final labels = rawLocations
+    final rawCountries =
+        map['searched_countries'] is List ? map['searched_countries'] as List : const [];
+    final labels = rawCountries
         .whereType<Map>()
         .map((l) => (l['label'] ?? '').toString().trim())
         .where((l) => l.isNotEmpty)
@@ -125,7 +129,7 @@ class RoutesApiService {
 
     return DeckGoogleSearchResult(
       places: places,
-      searchedLocationLabels: labels,
+      searchedCountryLabels: labels,
     );
   }
 

@@ -556,44 +556,32 @@ class RoutePrivateDocumentItem {
   }
 }
 
-/// "Elle Mekan Arama" Google araması için tek bir konum hedefi.
-/// [city] boşsa ülke genelinde aranır (ör. ülkenin tüm şehirleri seçiliyken).
-class DeckSearchLocation {
-  const DeckSearchLocation({
-    required this.countryCode,
-    required this.label,
-    this.city,
-  });
+/// "Elle Mekan Arama" Google aramasında aranan tek bir ülke.
+class DeckSearchCountry {
+  const DeckSearchCountry({required this.countryCode, required this.label});
 
   final String countryCode;
-  final String? city;
 
-  /// Kullanıcıya gösterilen ad ("Almanya" veya "Paris").
+  /// Kullanıcıya gösterilen ülke adı ("Almanya").
   final String label;
-
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'country_code': countryCode,
-        if (city != null && city!.trim().isNotEmpty) 'city': city!.trim(),
-      };
 
   @override
   bool operator ==(Object other) =>
-      other is DeckSearchLocation &&
+      other is DeckSearchCountry &&
       other.countryCode == countryCode &&
-      other.city == city &&
       other.label == label;
 
   @override
-  int get hashCode => Object.hash(countryCode, city, label);
+  int get hashCode => Object.hash(countryCode, label);
 }
 
 /// `POST /routes/discovery-deck/google-search` yanıtı.
 class DeckGoogleSearchResult {
   const DeckGoogleSearchResult({
     required this.places,
-    required this.searchedLocationLabels,
+    required this.searchedCountryLabels,
   });
 
   final List<SwipeDeckPlaceItem> places;
-  final List<String> searchedLocationLabels;
+  final List<String> searchedCountryLabels;
 }

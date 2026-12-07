@@ -5693,9 +5693,6 @@ class RouteBuilderViewModel extends ChangeNotifier
   /// Google araması için gereken en kısa metin (backend ile aynı kural).
   static const int minManualGoogleSearchQueryLength = 3;
 
-  /// Tek aramada Google'da aranan en fazla konum (backend ile aynı sınır).
-  static const int maxManualGoogleSearchLocations = 5;
-
   ManualGoogleSearchStatus _manualGoogleSearchStatus =
       ManualGoogleSearchStatus.idle;
   ManualGoogleSearchStatus get manualGoogleSearchStatus =>
@@ -5708,12 +5705,7 @@ class RouteBuilderViewModel extends ChangeNotifier
       _manualGoogleSearchResults;
   String? _manualGoogleSearchErrorMessage;
   String? get manualGoogleSearchErrorMessage => _manualGoogleSearchErrorMessage;
-  List<String> _manualGoogleSearchedLocationLabels = const <String>[];
-
-  /// Aramada gösterilen "Aranan konumlar" etiketleri (arama sürerken seçimden,
-  /// tamamlanınca backend'in gerçekten aradığı konumlardan).
-  List<String> get manualGoogleSearchedLocationLabels =>
-      _manualGoogleSearchedLocationLabels;
+  List<String> _manualGoogleSearchedCountryLabels = const <String>[];
   int _manualGoogleSearchGeneration = 0;
 
   /// Mekan kaydırma destesi için yerel ve global gezgin kataloğu
@@ -6573,10 +6565,11 @@ class RouteBuilderViewModel extends ChangeNotifier
 
     try {
       final lang = _geographyStore?.lang ?? 'tr';
-      // Arama her zaman destede seçili konumlarla (ülke/şehir) sınırlıdır.
+      // Metinli arama destede seçili ülkelerin genelinde yapılır (şehir
+      // filtresi uygulanmaz); boş metinde deste gibi seçili şehirler listelenir.
       final results = await _routesApiService!.fetchSwipeDeckPlaces(
         countries: effectiveSelectedCountryCodes,
-        cities: effectiveSelectedCityNames,
+        cities: trimmed.isEmpty ? effectiveSelectedCityNames : null,
         query: trimmed.isNotEmpty ? trimmed : null,
         sort: trimmed.isNotEmpty ? 'HYPE' : 'RANDOM',
         lang: lang,
@@ -6602,57 +6595,29 @@ class RouteBuilderViewModel extends ChangeNotifier
     }
   }
 
-  /// Google araması yapılacak konum hedefleri: tüm şehirleri seçili ülkeler
-  /// ülke genelinde ("Almanya"), kısmi seçimlerde ise şehir bazında ("Paris") aranır.
-  List<DeckSearchLocation> get manualGoogleSearchLocations {
-    final citiesByCountry = <String, List<String>>{};
-    for (final key in _selectedCityKeys) {
-      final idx = key.indexOf(':');
-      if (idx <= 0 || idx + 1 >= key.length) continue;
-      final code = key.substring(0, idx).trim().toUpperCase();
-      final city = key.substring(idx + 1).trim();
-      if (city.isEmpty) continue;
-      citiesByCountry.putIfAbsent(code, () => <String>[]).add(city);
-    }
-
+  /// Google araması yapılacak ülkeler: destede seçili ülkeler (şehir seçimi
+  /// ne olursa olsun arama ülke genelinde yapılır).
+  List<DeckSearchCountry> get manualGoogleSearchCountries {
     _ensureCatalogCache();
-    final locations = <DeckSearchLocation>[];
     final codes = effectiveSelectedCountryCodes.toList()..sort();
-    for (final code in codes) {
-      final countryName = _resolveCountryMeta(code).name;
-      final selectedCities = citiesByCountry[code] ?? const <String>[];
-      final catalogCountry = _cachedCountryLocationsByCode?[code]?.country;
-      final coversWholeCountry = selectedCities.isEmpty ||
-          (catalogCountry != null &&
-              selectedCities.length > 1 &&
-              areAllCitiesInCountrySelected(catalogCountry));
-      if (coversWholeCountry) {
-        locations.add(DeckSearchLocation(countryCode: code, label: countryName));
-      } else {
-        for (final city in selectedCities) {
-          locations.add(
-            DeckSearchLocation(countryCode: code, city: city, label: city),
-          );
-        }
-      }
-    }
-    return List<DeckSearchLocation>.unmodifiable(locations);
+    return List<DeckSearchCountry>.unmodifiable(
+      codes.map(
+        (code) => DeckSearchCountry(
+          countryCode: code,
+          label: _resolveCountryMeta(code).name,
+        ),
+      ),
+    );
   }
 
-  /// "Aranan konumlar: Almanya, Paris" satırı için etiketler (en fazla
-  /// [maxManualGoogleSearchLocations] konum; fazlası "+N" ile belirtilir).
+  /// "Aranan konumlar: Almanya, Fransa" satırı için ülke adları (arama sürerken
+  /// seçimden, tamamlanınca backend'in gerçekten aradığı ülkelerden).
   String get manualGoogleSearchLocationsLabel {
     final labels = _manualGoogleSearchStatus == ManualGoogleSearchStatus.done &&
-            _manualGoogleSearchedLocationLabels.isNotEmpty
-        ? _manualGoogleSearchedLocationLabels
-        : manualGoogleSearchLocations
-            .take(maxManualGoogleSearchLocations)
-            .map((l) => l.label)
-            .toList(growable: false);
-    final total = manualGoogleSearchLocations.length;
-    final skipped = total - labels.length;
-    final joined = labels.join(', ');
-    return skipped > 0 ? '$joined (+$skipped konum aranmadı)' : joined;
+            _manualGoogleSearchedCountryLabels.isNotEmpty
+        ? _manualGoogleSearchedCountryLabels
+        : manualGoogleSearchCountries.map((c) => c.label).toList();
+    return labels.join(', ');
   }
 
   /// DB'de sonuç yoksa kullanıcıya "arama motorlarında aramak ister misiniz?"
@@ -6676,28 +6641,28 @@ class RouteBuilderViewModel extends ChangeNotifier
         trimmed.length < minManualGoogleSearchQueryLength) {
       return;
     }
-    final locations = manualGoogleSearchLocations;
-    if (locations.isEmpty) return;
+    final countries = manualGoogleSearchCountries;
+    if (countries.isEmpty) return;
 
     final generation = ++_manualGoogleSearchGeneration;
     _manualGoogleSearchQuery = trimmed;
     _manualGoogleSearchStatus = ManualGoogleSearchStatus.searching;
     _manualGoogleSearchErrorMessage = null;
     _manualGoogleSearchResults = const <SwipeDeckPlaceItem>[];
-    _manualGoogleSearchedLocationLabels = const <String>[];
+    _manualGoogleSearchedCountryLabels = const <String>[];
     if (!_isDisposed) notifyListeners();
 
     try {
       final result = await _routesApiService!.searchDeckPlacesOnGoogle(
         query: trimmed,
-        locations: locations,
+        countryCodes: countries.map((c) => c.countryCode),
         lang: _geographyStore?.lang ?? 'tr',
       );
       if (_isDisposed || generation != _manualGoogleSearchGeneration) return;
       _manualGoogleSearchResults =
           List<SwipeDeckPlaceItem>.unmodifiable(result.places);
-      _manualGoogleSearchedLocationLabels =
-          List<String>.unmodifiable(result.searchedLocationLabels);
+      _manualGoogleSearchedCountryLabels =
+          List<String>.unmodifiable(result.searchedCountryLabels);
       _manualGoogleSearchStatus = ManualGoogleSearchStatus.done;
       notifyListeners();
     } on BeenHereApiException catch (error) {
@@ -6720,7 +6685,7 @@ class RouteBuilderViewModel extends ChangeNotifier
     _manualGoogleSearchQuery = null;
     _manualGoogleSearchResults = const <SwipeDeckPlaceItem>[];
     _manualGoogleSearchErrorMessage = null;
-    _manualGoogleSearchedLocationLabels = const <String>[];
+    _manualGoogleSearchedCountryLabels = const <String>[];
   }
 
   /// Seçili kaynak modu ile Swipe & Pick mekan destesini açar ve canlı DB bağlıysa yükler

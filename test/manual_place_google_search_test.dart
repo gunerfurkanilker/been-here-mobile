@@ -44,21 +44,20 @@ Map<String, dynamic> _place(String id, String name, String city) =>
 
 void main() {
   group('Elle Mekan Arama — DB yoksa onaylı Google araması', () {
-    test('konum hedefleri: tüm şehirleri seçili ülke ülke genelinde, kısmi seçim şehir bazında aranır', () {
+    test('Google araması şehir seçiminden bağımsız olarak seçili ülkelerde yapılır', () {
       final vm = RouteBuilderViewModel();
       final turkey = _country('TR');
       final france = _country('FR');
       vm.toggleSelectAllCitiesOfCountry(turkey);
       vm.toggleCitySelection(france.cities.first);
 
-      final locations = vm.manualGoogleSearchLocations;
-      expect(locations.map((l) => l.toJson()).toList(), <Map<String, dynamic>>[
-        <String, dynamic>{'country_code': 'FR', 'city': france.cities.first.name},
-        <String, dynamic>{'country_code': 'TR'},
-      ]);
+      expect(
+        vm.manualGoogleSearchCountries.map((c) => c.countryCode).toList(),
+        <String>['FR', 'TR'],
+      );
       expect(
         vm.manualGoogleSearchLocationsLabel,
-        '${france.cities.first.name}, ${turkey.name}',
+        '${france.name}, ${turkey.name}',
       );
       vm.dispose();
     });
@@ -150,10 +149,10 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
-          // DB araması seçili konumla sınırlıdır.
+          // Metinli DB araması seçili ülkelerin genelinde yapılır.
           final searchReq = deckRequests.last;
           expect(searchReq.queryParameters['q'], 'Louvre');
-          expect(searchReq.queryParameters['cities'], paris.name);
+          expect(searchReq.queryParameters.containsKey('cities'), isFalse);
           expect(searchReq.queryParameters['countries'], 'FR');
 
           // Soru gösterilir, Google araması kendiliğinden başlamaz.
@@ -170,9 +169,7 @@ void main() {
           );
           await tester.pump();
           expect(googleBodies.single['q'], 'Louvre');
-          expect(googleBodies.single['locations'], <dynamic>[
-            <String, dynamic>{'country_code': 'FR', 'city': paris.name},
-          ]);
+          expect(googleBodies.single['country_codes'], <dynamic>['FR']);
 
           // Arama sürerken aranan konumlar gösterilir.
           expect(
@@ -185,7 +182,10 @@ void main() {
             find.textContaining('Aranan konumlar: '),
             findsOneWidget,
           );
-          expect(find.textContaining(paris.name), findsWidgets);
+          expect(
+            find.textContaining('Aranan konumlar: ${france.name}'),
+            findsOneWidget,
+          );
 
           googleCompleter!.complete(
             _json(<String, dynamic>{
@@ -194,14 +194,9 @@ void main() {
                 _place('g-louvre', 'Louvre Müzesi', 'Paris'),
               ],
               'count': 1,
-              'searched_locations': <Map<String, dynamic>>[
-                <String, dynamic>{
-                  'country_code': 'FR',
-                  'city': paris.name,
-                  'label': paris.name,
-                },
+              'searched_countries': <Map<String, dynamic>>[
+                <String, dynamic>{'country_code': 'FR', 'label': 'Fransa'},
               ],
-              'skipped_locations_count': 0,
             }),
           );
           await tester.pumpAndSettle();
