@@ -2583,11 +2583,12 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('İngiltere'), findsOneWidget);
+        // Gezgin seçimi kaldırıldı
         expect(
           find.byKey(
             const ValueKey<String>('swipe-deck-traveler-filter-button'),
           ),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey<String>('swipe-deck-manual-search-button')),
@@ -2787,43 +2788,20 @@ void main() {
           find.byKey(const ValueKey<String>('swipe-deck-route-settings-sheet')),
           findsOneWidget,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('route-settings-tab-source')),
-        );
-        await tester.pumpAndSettle();
-
-        // Gezgin Rotaları'nı da çoklu olarak seçelim; alt kategori çipleri artık yer almamalı
+        // Filtre çekmecesinde yalnızca konum filtresi var (Kaynak sekmesi kaldırıldı)
         expect(
-          find.byKey(const ValueKey<String>('filter-category-Tarihi Yapı')),
+          find.byKey(const ValueKey<String>('route-settings-tab-source')),
           findsNothing,
         );
-        expect(find.text('Kategoriler (Çoklu Seçim)'), findsNothing);
-        await tester.tap(
-          find.byKey(const ValueKey<String>('filter-source-traveler')),
-        );
-        await tester.pumpAndSettle();
         expect(
-          viewModel.activeDeckSourceModes.contains(
-            RouteDeckSourceMode.originalRoute,
-          ),
-          isTrue,
-        );
-        expect(
-          viewModel.activeDeckSourceModes.contains(
-            RouteDeckSourceMode.travelerRoutes,
-          ),
-          isTrue,
+          find.byKey(const ValueKey<String>('route-settings-body-locations')),
+          findsOneWidget,
         );
 
         await tester.tap(
           find.byKey(const ValueKey<String>('route-settings-apply-button')),
         );
         await tester.pumpAndSettle();
-        expect(
-          viewModel.activeDeckFilterSummaryLabel,
-          'Özgün Rota + Gezgin Rotaları',
-        );
-
         // 12. Sağ Alt `→` butonuna basınca yeni Günlük Planlama (Day Planning) ekranına geçilir,
         //     sol alttaki `←` ile tekrar Swipe & Pick ekranına dönülebilir
         await tester.tap(
@@ -2845,35 +2823,6 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(viewModel.creationStage, RouteCreationStage.swipeDeck);
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-stage-view')),
-          findsOneWidget,
-        );
-
-        // 13. Rota Ayarları -> Kaynak sekmesinden "Özel Turlar (Tur Şirketleri) ↗" seçildiğinde
-        //     özel yönlendirme ekranına geçilmeli ve geri butonu tekrar Swipe Deck'e döndürmeli
-        await tester.tap(
-          find.byKey(const ValueKey<String>('swipe-deck-filter-button')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('route-settings-tab-source')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('filter-source-private-tours')),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey<String>('private-tours-redirect-view')),
-          findsOneWidget,
-        );
-        await tester.tap(
-          find.byKey(
-            const ValueKey<String>('private-tours-back-to-modes-button'),
-          ),
-        );
-        await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey<String>('swipe-deck-stage-view')),
           findsOneWidget,
@@ -3906,387 +3855,6 @@ void main() {
         expect(vm.activeDeckTravelerSummaryLabel, isEmpty);
 
         vm.dispose();
-      },
-    );
-
-    testWidgets(
-      'Swipe & Pick: Ayrı Gezgin Filtresi butonu kategorilerin hemen altında konumlanır, boş/dolu insan figürü, Yerel/Global seçimi ve swipe gizlenmesi çalışır',
-      (WidgetTester tester) async {
-        final viewModel = RouteBuilderViewModel();
-        viewModel.toggleCountrySelection(findCountryByCode('GB'));
-        viewModel.goToStep(RouteWizardStep.travelers);
-        viewModel.enterRouteCreationFlow();
-        viewModel.openOriginalRouteSwipeDeck();
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: BeenHereTheme.darkTheme,
-            home: Scaffold(
-              body: RouteBuilderScreen(viewModel: viewModel),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        final categoryFilterButton = find.byKey(
-          const ValueKey<String>('swipe-deck-filter-button'),
-        );
-        final travelerFilterButton = find.byKey(
-          const ValueKey<String>('swipe-deck-traveler-filter-button'),
-        );
-
-        expect(categoryFilterButton, findsOneWidget);
-        expect(travelerFilterButton, findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-header-cities')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-stage-back-button')),
-          findsNothing,
-        );
-
-        // 1. Gezgin butonu, Rota Ayarları ([≡]) butonunun hemen altında ve aynı sol hizada olmalıdır
-        final categoryRect = tester.getRect(categoryFilterButton);
-        final travelerRect = tester.getRect(travelerFilterButton);
-        expect(travelerRect.top, greaterThanOrEqualTo(categoryRect.bottom));
-        expect(travelerRect.left, closeTo(categoryRect.left, 0.5));
-        expect(travelerRect.width, closeTo(44.0, 0.5));
-        expect(travelerRect.height, closeTo(44.0, 0.5));
-
-        // 2. Seçim yokken içi boş (regular) insan figürü ikonu gösterilir ve yanında aktif etiket yoktur
-        final emptyUserIcon = tester.widget<PhosphorIcon>(
-          find.descendant(
-            of: travelerFilterButton,
-            matching: find.byType(PhosphorIcon),
-          ),
-        );
-        expect(
-          emptyUserIcon.icon,
-          PhosphorIcons.user(PhosphorIconsStyle.regular),
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-active-traveler-label')),
-          findsNothing,
-        );
-
-        // Sadeleştirilmiş Mekan Filtresi -> Kaynak sekmesinde eski Gezginler ve Kategoriler bölümleri bulunmamalıdır
-        await tester.tap(categoryFilterButton);
-        await tester.pumpAndSettle();
-        expect(find.text('Mekan Filtresi'), findsOneWidget);
-        await tester.tap(
-          find.byKey(const ValueKey<String>('route-settings-tab-source')),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Rota Kaynakları & Tur Şirketleri'), findsOneWidget);
-        expect(find.text('Gezginler (Çoklu Seçim)'), findsNothing);
-        expect(find.text('Kategoriler (Çoklu Seçim)'), findsNothing);
-        await tester.tap(
-          find.byKey(const ValueKey<String>('route-settings-apply-button')),
-        );
-        await tester.pumpAndSettle();
-
-        // 3. Gezgin butonuna tıkla -> Gezgin Seçimi çekmecesi açılır, varsayılan Yerel Gezginler (GB)
-        await tester.tap(travelerFilterButton);
-        await tester.pumpAndSettle();
-
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-traveler-sheet')),
-          findsOneWidget,
-        );
-        expect(find.text('Gezgin Seçimi'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('traveler-scope-local')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('traveler-scope-global')),
-          findsOneWidget,
-        );
-        expect(viewModel.deckTravelerScope, DeckTravelerScope.local);
-        expect(find.text('🇬🇧 İngiltere yerel gezginleri'), findsOneWidget);
-
-        // Sadece İngiltere (GB) yerel gezginleri listelenmeli
-        expect(
-          find.byKey(const ValueKey<String>('traveler-option-oliver-bennett')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(
-            const ValueKey<String>('traveler-option-charlotte-davies'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('traveler-option-marco-polo')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('traveler-option-furkan-guner')),
-          findsNothing,
-        );
-
-        // 4. Global Gezginler sekmesine geç -> diğer ülkelerden global gezginler listelenir
-        await tester.tap(
-          find.byKey(const ValueKey<String>('traveler-scope-global')),
-        );
-        await tester.pumpAndSettle();
-
-        expect(viewModel.deckTravelerScope, DeckTravelerScope.global);
-        expect(
-          find.text('Dünya genelinden tüm doğrulanmış gezginler'),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('traveler-option-marco-polo')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('traveler-option-furkan-guner')),
-          findsOneWidget,
-        );
-
-        // Marco Polo'yu seç ve uygula -> deste yalnızca Marco Polo mekanına (British Museum) filtrelenir
-        await tester.tap(
-          find.byKey(const ValueKey<String>('traveler-option-marco-polo')),
-        );
-        await tester.pumpAndSettle();
-        expect(viewModel.activeDeckTravelers, {'Marco Polo'});
-        expect(viewModel.remainingDeckPlaces.length, 1);
-        expect(viewModel.remainingDeckPlaces.first.name, 'British Museum');
-
-        await tester.tap(
-          find.byKey(const ValueKey<String>('traveler-sheet-apply-button')),
-        );
-        await tester.pumpAndSettle();
-
-        // Ana ekranda aktif gezgin etiketi ve dolu (fill) insan figürü görünmeli
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-active-traveler-label')),
-          findsOneWidget,
-        );
-        expect(find.text('Marco Polo'), findsOneWidget);
-        expect(find.text('British Museum'), findsOneWidget);
-
-        final filledUserIcon = tester.widget<PhosphorIcon>(
-          find.descendant(
-            of: travelerFilterButton,
-            matching: find.byType(PhosphorIcon),
-          ),
-        );
-        expect(
-          filledUserIcon.icon,
-          PhosphorIcons.user(PhosphorIconsStyle.fill),
-        );
-
-        // 5. Kart sağa çekilirken ayrı Gezgin Filtresi butonu da gizlenir (opacity: 0.0)
-        final cardFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-stage-card'),
-        );
-        final travelerOpacityAncestor = find
-            .ancestor(
-              of: travelerFilterButton,
-              matching: find.byType(AnimatedOpacity),
-            )
-            .first;
-        expect(
-          tester.widget<AnimatedOpacity>(travelerOpacityAncestor).opacity,
-          1.0,
-        );
-
-        final dragGesture = await tester.startGesture(
-          tester.getCenter(cardFinder),
-        );
-        await dragGesture.moveBy(const Offset(20, 0));
-        await tester.pump();
-        await dragGesture.moveBy(const Offset(30, 0));
-        await tester.pump();
-        expect(
-          tester.widget<AnimatedOpacity>(travelerOpacityAncestor).opacity,
-          0.0,
-        );
-        await dragGesture.moveBy(const Offset(-30, 0));
-        await dragGesture.up();
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<AnimatedOpacity>(travelerOpacityAncestor).opacity,
-          1.0,
-        );
-
-        // 6. Tekrar açıp ikinci gezgin seç ('+1' özeti), ardından 'Temizle' ile sıfırla
-        await tester.tap(travelerFilterButton);
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('traveler-option-furkan-guner')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('traveler-sheet-apply-button')),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Marco Polo +1'), findsOneWidget);
-
-        await tester.tap(travelerFilterButton);
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('traveler-sheet-clear-button')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('traveler-sheet-apply-button')),
-        );
-        await tester.pumpAndSettle();
-
-        expect(viewModel.activeDeckTravelers, isEmpty);
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-active-traveler-label')),
-          findsNothing,
-        );
-
-        viewModel.dispose();
-      },
-    );
-
-    testWidgets(
-      'Swipe & Pick: Yerel gezgini olmayan ülke seçildiğinde boş durum kartı ve Global Gezginleri Göster butonu çalışır',
-      (WidgetTester tester) async {
-        final viewModel = RouteBuilderViewModel();
-        viewModel.toggleCountrySelection(findCountryByCode('NO'));
-        viewModel.goToStep(RouteWizardStep.travelers);
-        viewModel.enterRouteCreationFlow();
-        viewModel.openOriginalRouteSwipeDeck();
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: BeenHereTheme.darkTheme,
-            home: Scaffold(
-              body: RouteBuilderScreen(viewModel: viewModel),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(
-          find.byKey(
-            const ValueKey<String>('swipe-deck-traveler-filter-button'),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(viewModel.deckTravelerScope, DeckTravelerScope.local);
-        expect(viewModel.localDeckTravelers, isEmpty);
-        expect(
-          find.text('Seçili ülkeler için yerel gezgin bulunamadı'),
-          findsOneWidget,
-        );
-
-        final switchGlobalButton = find.byKey(
-          const ValueKey<String>('traveler-empty-switch-global-button'),
-        );
-        expect(switchGlobalButton, findsOneWidget);
-
-        await tester.tap(switchGlobalButton);
-        await tester.pumpAndSettle();
-
-        expect(viewModel.deckTravelerScope, DeckTravelerScope.global);
-        expect(
-          find.byKey(const ValueKey<String>('traveler-option-marco-polo')),
-          findsOneWidget,
-        );
-
-        viewModel.dispose();
-      },
-    );
-
-    testWidgets(
-      'Dar ekran (375x667) Dark & Light temada Swipe & Pick ayrı Gezgin Filtresi ve Gezgin Seçimi çekmecesi sıfır overflow verir',
-      (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(375, 667);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-          BeenHereThemeController.instance.setDark();
-        });
-
-        for (final isDark in [true, false]) {
-          if (isDark) {
-            BeenHereThemeController.instance.setDark();
-          } else {
-            BeenHereThemeController.instance.setLight();
-          }
-
-          final viewModel = RouteBuilderViewModel();
-          viewModel.toggleCountrySelection(findCountryByCode('GB'));
-          viewModel.toggleCountrySelection(findCountryByCode('ES'));
-          viewModel.goToStep(RouteWizardStep.travelers);
-          viewModel.enterRouteCreationFlow();
-          viewModel.openOriginalRouteSwipeDeck();
-
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: isDark
-                  ? BeenHereTheme.darkTheme
-                  : BeenHereTheme.lightTheme,
-              home: Scaffold(
-                body: RouteBuilderScreen(viewModel: viewModel),
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-
-          // Gezgin Seçimi çekmecesini aç (Yerel sekme)
-          await tester.tap(
-            find.byKey(
-              const ValueKey<String>('swipe-deck-traveler-filter-button'),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(
-            find.byKey(const ValueKey<String>('swipe-deck-traveler-sheet')),
-            findsOneWidget,
-          );
-
-          // Yerel gezgin seç -> Global sekmeye geç -> bir gezgin daha seç -> Uygula
-          await tester.tap(
-            find.byKey(
-              const ValueKey<String>('traveler-option-oliver-bennett'),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-
-          await tester.tap(
-            find.byKey(const ValueKey<String>('traveler-scope-global')),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-
-          await tester.tap(
-            find.byKey(const ValueKey<String>('traveler-option-marco-polo')),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-
-          await tester.tap(
-            find.byKey(const ValueKey<String>('traveler-sheet-apply-button')),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-
-          // Ana ekranda aktif gezgin özet pill'i de sıfır overflow ile görünmeli
-          expect(
-            find.byKey(
-              const ValueKey<String>('swipe-deck-active-traveler-label'),
-            ),
-            findsOneWidget,
-          );
-          expect(tester.takeException(), isNull);
-
-          viewModel.dispose();
-        }
       },
     );
 
@@ -6829,31 +6397,7 @@ void main() {
               findsOneWidget,
             );
             await tester.tap(
-              find.byKey(const ValueKey<String>('route-settings-tab-source')),
-            );
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull);
-            expect(find.text('Kategoriler (Çoklu Seçim)'), findsNothing);
-            expect(
-              find.text('Rota Kaynakları & Tur Şirketleri'),
-              findsOneWidget,
-            );
-            await tester.tap(
               find.byKey(const ValueKey<String>('route-settings-apply-button')),
-            );
-            await tester.pumpAndSettle();
-
-            // Gezgin çekmecesini aç -> canlı DB gezgini yüklenir, overflow yok
-            await tester.tap(
-              find.byKey(
-                const ValueKey<String>('swipe-deck-traveler-filter-button'),
-              ),
-            );
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull);
-            expect(find.text('Deniz Kaya'), findsOneWidget);
-            await tester.tap(
-              find.byKey(const ValueKey<String>('traveler-sheet-apply-button')),
             );
             await tester.pumpAndSettle();
 
@@ -7801,13 +7345,14 @@ void main() {
             ),
             findsOneWidget,
           );
+          // Yalnızca konum filtresi kaldı: sekme çubuğu yok
           expect(
-            find.byKey(const ValueKey<String>('route-settings-tab-locations')),
+            find.byKey(const ValueKey<String>('route-settings-body-locations')),
             findsOneWidget,
           );
           expect(
             find.byKey(const ValueKey<String>('route-settings-tab-source')),
-            findsOneWidget,
+            findsNothing,
           );
           // Tarih, Bütçe, Kişi sekmeleri artık Mekan Filtresi içinde olmamalıdır
           expect(
@@ -7840,16 +7385,6 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          // 2. Kaynak sekmesi -> Gezgin Rotaları'nı da çoklu seç -> 'Özgün + Gezgin Rotaları'
-          await tester.tap(
-            find.byKey(const ValueKey<String>('route-settings-tab-source')),
-          );
-          await tester.pumpAndSettle();
-          await tester.tap(
-            find.byKey(const ValueKey<String>('filter-source-traveler')),
-          );
-          await tester.pumpAndSettle();
-
           // Uygula ile kapat
           await tester.tap(
             find.byKey(const ValueKey<String>('route-settings-apply-button')),
@@ -7866,7 +7401,7 @@ void main() {
             find.byKey(const ValueKey<String>('swipe-deck-header-meta')),
           );
           expect(citiesText.data, 'Sevilla, Cadiz');
-          expect(metaText.data, 'Özgün + Gezgin Rotaları');
+          expect(metaText.data, 'Özgün Rota');
 
           vm.dispose();
         },
@@ -8023,10 +7558,6 @@ void main() {
             find.byKey(const ValueKey<String>('swipe-deck-filter-button')),
           );
           await tester.pumpAndSettle();
-          await tester.tap(
-            find.byKey(const ValueKey<String>('route-settings-tab-source')),
-          );
-          await tester.pumpAndSettle();
 
           await tester.tap(
             find.byKey(
@@ -8104,16 +7635,12 @@ void main() {
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
 
-            for (final tabKey in const <String>[
-              'route-settings-tab-locations',
-              'route-settings-tab-source',
-            ]) {
-              final tabFinder = find.byKey(ValueKey<String>(tabKey));
-              await tester.ensureVisible(tabFinder);
-              await tester.tap(tabFinder);
-              await tester.pumpAndSettle();
-              expect(tester.takeException(), isNull);
-            }
+            expect(
+              find.byKey(
+                const ValueKey<String>('route-settings-body-locations'),
+              ),
+              findsOneWidget,
+            );
 
             await tester.tap(
               find.byKey(const ValueKey<String>('route-settings-apply-button')),
