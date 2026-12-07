@@ -555,3 +555,33 @@ class RoutePrivateDocumentItem {
     );
   }
 }
+
+/// "Elle Mekan Arama" Google aramasında aranan tek bir ülke.
+class DeckSearchCountry {
+  const DeckSearchCountry({required this.countryCode, required this.label});
+
+  final String countryCode;
+
+  /// Kullanıcıya gösterilen ülke adı ("Almanya").
+  final String label;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeckSearchCountry &&
+      other.countryCode == countryCode &&
+      other.label == label;
+
+  @override
+  int get hashCode => Object.hash(countryCode, label);
+}
+
+/// `POST /routes/discovery-deck/google-search` yanıtı.
+class DeckGoogleSearchResult {
+  const DeckGoogleSearchResult({
+    required this.places,
+    required this.searchedCountryLabels,
+  });
+
+  final List<SwipeDeckPlaceItem> places;
+  final List<String> searchedCountryLabels;
+}

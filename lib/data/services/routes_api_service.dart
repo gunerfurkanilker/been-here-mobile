@@ -84,6 +84,55 @@ class RoutesApiService {
         .toList(growable: false);
   }
 
+  /// `POST /routes/discovery-deck/google-search`
+  ///
+  /// Elle Mekan Arama'da DB'de bulunamayan mekanı, kullanıcı "Ara" butonuna
+  /// bastığında destede seçili ülkelerde Google Places'ta arar. Bulunan
+  /// mekanlar backend'de DB'ye kaydedilir ve deste kart formatında döner.
+  Future<DeckGoogleSearchResult> searchDeckPlacesOnGoogle({
+    required String query,
+    required Iterable<String> countryCodes,
+    String lang = 'tr',
+  }) async {
+    final trimmedLang = lang.trim().isNotEmpty ? lang.trim() : 'tr';
+    final payload = await apiClient.post(
+      '/routes/discovery-deck/google-search',
+      body: <String, dynamic>{
+        'q': query.trim(),
+        'lang': trimmedLang,
+        'country_codes': countryCodes
+            .map((c) => c.trim().toUpperCase())
+            .where((c) => c.isNotEmpty)
+            .toSet()
+            .toList(growable: false),
+      },
+    );
+
+    final map = _requireMap(payload, '/routes/discovery-deck/google-search');
+    final rawItems = map['items'] is List ? map['items'] as List : const [];
+    final places = rawItems
+        .whereType<Map>()
+        .map(
+          (item) => SwipeDeckPlaceItem.fromJson(
+            Map<String, dynamic>.from(item),
+          ),
+        )
+        .where((place) => place.id.isNotEmpty)
+        .toList(growable: false);
+    final rawCountries =
+        map['searched_countries'] is List ? map['searched_countries'] as List : const [];
+    final labels = rawCountries
+        .whereType<Map>()
+        .map((l) => (l['label'] ?? '').toString().trim())
+        .where((l) => l.isNotEmpty)
+        .toList(growable: false);
+
+    return DeckGoogleSearchResult(
+      places: places,
+      searchedCountryLabels: labels,
+    );
+  }
+
   /// `GET /routes/deck-travelers`
   ///
   /// Swipe & Pick Gezgin Filtresi çekmecesi için güvenilir yerel (`LOCAL`) veya

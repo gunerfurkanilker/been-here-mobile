@@ -1501,192 +1501,12 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                           ),
                           const SizedBox(height: 12),
                           Flexible(
-                            child: vm.isSwipeDeckRemoteEnabled &&
-                                    vm.isSearchingRemoteDeckPlaces &&
-                                    results.isEmpty
-                                ? const Padding(
-                                    key: ValueKey<String>(
-                                      'manual-search-loading-indicator',
-                                    ),
-                                    padding: EdgeInsets.symmetric(vertical: 28),
-                                    child: Center(
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.6,
-                                      ),
-                                    ),
-                                  )
-                                : vm.isSwipeDeckRemoteEnabled &&
-                                        vm.remoteManualSearchErrorMessage !=
-                                            null &&
-                                        results.isEmpty
-                                    ? Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 20,
-                                        ),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              vm.remoteManualSearchErrorMessage!,
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontSize: 12.5,
-                                                color: BeenHereColors
-                                                    .textSecondary,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 10),
-                                            FilledButton.tonal(
-                                              onPressed: () {
-                                                unawaited(
-                                                  vm.searchDeckPlacesRemote(
-                                                    searchQuery,
-                                                  ),
-                                                );
-                                              },
-                                              child: const Text('Tekrar Dene'),
-                                            ),
-                                          ],
-                                        ),
-                                      )
-                                    : results.isEmpty
-                                        ? Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 24,
-                                            ),
-                                            child: Text(
-                                              'Eşleşen mekan bulunamadı.',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                color: BeenHereColors
-                                                    .textSecondary,
-                                              ),
-                                            ),
-                                          )
-                                        : ListView.separated(
-                                            shrinkWrap: true,
-                                            itemCount: results.length,
-                                            separatorBuilder: (_, _) =>
-                                                const SizedBox(height: 8),
-                                            itemBuilder: (_, idx) {
-                                              final place = results[idx];
-                                              final isAdded =
-                                                  selectedIds.contains(
-                                                place.id,
-                                              );
-
-                                              return Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 12,
-                                                  vertical: 10,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: BeenHereColors
-                                                      .background,
-                                                  borderRadius:
-                                                      BorderRadius.circular(14),
-                                                  border: Border.all(
-                                                    color: isAdded
-                                                        ? BeenHereColors
-                                                            .verifiedEmerald
-                                                        : BeenHereColors
-                                                            .borderSubtle,
-                                                  ),
-                                                ),
-                                                child: Row(
-                                                  children: [
-                                                    Expanded(
-                                                      child: Column(
-                                                        crossAxisAlignment:
-                                                            CrossAxisAlignment
-                                                                .start,
-                                                        children: [
-                                                          Text(
-                                                            place.name,
-                                                            maxLines: 1,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
-                                                            style: TextStyle(
-                                                              fontSize: 14,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w800,
-                                                              color: BeenHereColors
-                                                                  .textPrimary,
-                                                            ),
-                                                          ),
-                                                          const SizedBox(
-                                                            height: 2,
-                                                          ),
-                                                          Text(
-                                                            '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
-                                                            maxLines: 1,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
-                                                            style: TextStyle(
-                                                              fontSize: 11.5,
-                                                              color: BeenHereColors
-                                                                  .textSecondary,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 8),
-                                                    FilledButton.tonal(
-                                                      key: ValueKey<String>(
-                                                        'manual-search-add-${place.id}',
-                                                      ),
-                                                      onPressed: isAdded
-                                                          ? null
-                                                          : () {
-                                                              HapticFeedback
-                                                                  .selectionClick();
-                                                              vm.addPlaceToSelectedManually(
-                                                                place,
-                                                              );
-                                                            },
-                                                      style: FilledButton
-                                                          .styleFrom(
-                                                        backgroundColor: isAdded
-                                                            ? BeenHereColors
-                                                                .verifiedEmerald
-                                                                .withValues(
-                                                                alpha: 0.16,
-                                                              )
-                                                            : BeenHereColors
-                                                                .primaryCompass,
-                                                        foregroundColor: isAdded
-                                                            ? BeenHereColors
-                                                                .verifiedEmerald
-                                                            : Colors.white,
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                          horizontal: 10,
-                                                          vertical: 6,
-                                                        ),
-                                                      ),
-                                                      child: Text(
-                                                        isAdded
-                                                            ? 'Seçildi ✓'
-                                                            : '+ Ekle',
-                                                        style: const TextStyle(
-                                                          fontSize: 11.5,
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              );
-                                            },
-                                          ),
+                            child: _buildManualSearchBody(
+                              vm: vm,
+                              searchQuery: searchQuery,
+                              results: results,
+                              selectedIds: selectedIds,
+                            ),
                           ),
                         ],
                       ),
@@ -1696,6 +1516,311 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
               },
             );
           },
+        );
+      },
+    );
+  }
+
+  /// Elle Mekan Arama çekmecesinin gövdesi: DB sonuçları, DB'de sonuç yoksa
+  /// "arama motorlarında aramak ister misiniz?" sorusu ve onaylı Google araması.
+  Widget _buildManualSearchBody({
+    required RouteBuilderViewModel vm,
+    required String searchQuery,
+    required List<SwipeDeckPlaceItem> results,
+    required Set<String> selectedIds,
+  }) {
+    final remote = vm.isSwipeDeckRemoteEnabled;
+    if (remote && vm.isSearchingRemoteDeckPlaces && results.isEmpty) {
+      return const Padding(
+        key: ValueKey<String>('manual-search-loading-indicator'),
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2.6)),
+      );
+    }
+    if (remote &&
+        vm.remoteManualSearchErrorMessage != null &&
+        results.isEmpty) {
+      return _buildManualSearchMessage(
+        message: vm.remoteManualSearchErrorMessage!,
+        actionLabel: 'Tekrar Dene',
+        onAction: () => unawaited(vm.searchDeckPlacesRemote(searchQuery)),
+      );
+    }
+    if (results.isNotEmpty) {
+      return _buildManualSearchResultsList(
+        vm: vm,
+        places: results,
+        selectedIds: selectedIds,
+      );
+    }
+
+    final trimmedQuery = searchQuery.trim();
+    final googleStatus = vm.manualGoogleSearchStatus;
+    final isGoogleStateForQuery = vm.manualGoogleSearchQuery == trimmedQuery;
+
+    if (remote && isGoogleStateForQuery) {
+      switch (googleStatus) {
+        case ManualGoogleSearchStatus.searching:
+          return Padding(
+            key: const ValueKey<String>('manual-google-search-loading'),
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: CircularProgressIndicator(strokeWidth: 2.6),
+                ),
+                const SizedBox(height: 14),
+                _buildSearchedLocationsLine(vm),
+              ],
+            ),
+          );
+        case ManualGoogleSearchStatus.error:
+          return _buildManualSearchMessage(
+            message: vm.manualGoogleSearchErrorMessage ??
+                'Arama motorunda arama yapılırken bir hata oluştu.',
+            actionLabel: 'Tekrar Dene',
+            onAction: () =>
+                unawaited(vm.searchDeckPlacesOnGoogle(trimmedQuery)),
+          );
+        case ManualGoogleSearchStatus.done:
+          final googleResults = vm.manualGoogleSearchResults;
+          if (googleResults.isEmpty) {
+            return Column(
+              key: const ValueKey<String>('manual-google-search-empty'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildManualSearchMessage(
+                  message: 'Seçili konumlarda bu mekanı bulamadık.',
+                ),
+                _buildSearchedLocationsLine(vm),
+              ],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _buildSearchedLocationsLine(
+                  vm,
+                  textAlign: TextAlign.start,
+                ),
+              ),
+              Flexible(
+                child: _buildManualSearchResultsList(
+                  vm: vm,
+                  places: googleResults,
+                  selectedIds: selectedIds,
+                ),
+              ),
+            ],
+          );
+        case ManualGoogleSearchStatus.idle:
+          break;
+      }
+    }
+
+    if (vm.shouldOfferManualGoogleSearch(searchQuery)) {
+      return Container(
+        key: const ValueKey<String>('manual-google-search-prompt'),
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: BeenHereColors.background,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: BeenHereColors.borderSubtle),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PhosphorIcon(
+              PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.duotone),
+              size: 28,
+              color: BeenHereColors.textSecondary,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Arattığınız mekanı bulamadık, bu mekanı arama motorlarında aramak ister misiniz?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                height: 1.35,
+                color: BeenHereColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton(
+              key: const ValueKey<String>('manual-google-search-button'),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                unawaited(vm.searchDeckPlacesOnGoogle(trimmedQuery));
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: BeenHereColors.primaryCompass,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 28,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text(
+                'Ara',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _buildManualSearchMessage(message: 'Eşleşen mekan bulunamadı.');
+  }
+
+  /// "Aranan konumlar: Almanya, Paris" satırı.
+  Widget _buildSearchedLocationsLine(
+    RouteBuilderViewModel vm, {
+    TextAlign textAlign = TextAlign.center,
+  }) {
+    final label = vm.manualGoogleSearchLocationsLabel;
+    if (label.isEmpty) return const SizedBox.shrink();
+    return Text.rich(
+      key: const ValueKey<String>('manual-google-search-locations'),
+      TextSpan(
+        children: [
+          TextSpan(
+            text: 'Aranan konumlar: ',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: BeenHereColors.textPrimary,
+            ),
+          ),
+          TextSpan(text: label),
+        ],
+      ),
+      textAlign: textAlign,
+      style: TextStyle(fontSize: 12.5, color: BeenHereColors.textSecondary),
+    );
+  }
+
+  Widget _buildManualSearchMessage({
+    required String message,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: BeenHereColors.textSecondary,
+            ),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 10),
+            FilledButton.tonal(onPressed: onAction, child: Text(actionLabel)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildManualSearchResultsList({
+    required RouteBuilderViewModel vm,
+    required List<SwipeDeckPlaceItem> places,
+    required Set<String> selectedIds,
+  }) {
+    return ListView.separated(
+      shrinkWrap: true,
+      itemCount: places.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, idx) {
+        final place = places[idx];
+        final isAdded = selectedIds.contains(place.id);
+
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: BeenHereColors.background,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isAdded
+                  ? BeenHereColors.verifiedEmerald
+                  : BeenHereColors.borderSubtle,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      place.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: BeenHereColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: BeenHereColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                key: ValueKey<String>('manual-search-add-${place.id}'),
+                onPressed: isAdded
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        vm.addPlaceToSelectedManually(place);
+                      },
+                style: FilledButton.styleFrom(
+                  backgroundColor: isAdded
+                      ? BeenHereColors.verifiedEmerald.withValues(alpha: 0.16)
+                      : BeenHereColors.primaryCompass,
+                  foregroundColor: isAdded
+                      ? BeenHereColors.verifiedEmerald
+                      : Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                ),
+                child: Text(
+                  isAdded ? 'Seçildi ✓' : '+ Ekle',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
