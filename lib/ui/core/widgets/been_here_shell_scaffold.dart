@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -6,6 +7,11 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../theme/been_here_theme.dart';
 import '../view_models/navigation_shell_view_model.dart';
 import 'glowing_live_tracker_button.dart';
+
+/// Rota oluşturma sekmesinde alt menünün ekranın altından görünen yüksekliği.
+/// Menü bu sekmede aşağı gizlenir; yalnızca bu kadarlık şeridi görünür kalır
+/// ve dokunulunca / yukarı çekilince tamamen açılır.
+const double kRouteBuilderNavPeekHeight = 22.0;
 
 class BeenHereShellScaffold extends StatefulWidget {
   const BeenHereShellScaffold({
@@ -29,6 +35,12 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
   bool _isAppBarVisible = true;
   double _verticalScrollDelta = 0.0;
   BeenHereNavTab? _previousTab;
+
+  /// Rota oluşturma sekmesinde aşağı gizlenen menünün geçici olarak açık olup
+  /// olmadığı. Açıldıktan bir süre sonra kendiliğinden tekrar gizlenir.
+  bool _isNavPeekExpanded = false;
+  Timer? _navPeekCollapseTimer;
+  static const Duration navPeekAutoCollapseDelay = Duration(seconds: 4);
 
   @override
   void initState() {
@@ -68,6 +80,7 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
   @override
   void dispose() {
     widget.viewModel.removeListener(_onTabChanged);
+    _navPeekCollapseTimer?.cancel();
     _barsAnimationController.removeListener(_onAnimationTick);
     _barsAnimationController.dispose();
     super.dispose();
@@ -78,7 +91,21 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
       _previousTab = widget.viewModel.currentTab;
       _verticalScrollDelta = 0.0;
       _setBarsVisible(true);
+      _navPeekCollapseTimer?.cancel();
+      _isNavPeekExpanded = false;
     }
+  }
+
+  void _setNavPeekExpanded(bool expanded) {
+    _navPeekCollapseTimer?.cancel();
+    if (expanded) {
+      _navPeekCollapseTimer = Timer(navPeekAutoCollapseDelay, () {
+        if (mounted) _setNavPeekExpanded(false);
+      });
+    }
+    if (_isNavPeekExpanded == expanded) return;
+    if (expanded) HapticFeedback.selectionClick();
+    setState(() => _isNavPeekExpanded = expanded);
   }
 
   void _setBarsVisible(bool visible) {
@@ -254,6 +281,9 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
         final activeTab = widget.viewModel.currentTab;
         final title = _titleForTab(activeTab);
         final rawTopPadding = MediaQuery.paddingOf(context).top;
+        // Scaffold `extendBody` alt boşluğa menü yüksekliğini ekler; ham
+        // güvenli alan Scaffold'un dışında okunur.
+        final rawBottomSafePadding = MediaQuery.paddingOf(context).bottom;
         final totalToolbarHeight = kToolbarHeight + rawTopPadding;
         final effectiveToolbarHeight =
             totalToolbarHeight * _barsAnimation.value;
@@ -334,17 +364,42 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
                     duration: const Duration(milliseconds: 220),
                     child: KeyedSubtree(
                       key: ValueKey<BeenHereNavTab>(activeTab),
-                      child:
-                          widget.tabBodies[activeTab] ?? const SizedBox.shrink(),
+                      child: activeTab == BeenHereNavTab.compassRouteBuilder
+                          // Menü bu sekmede aşağı gizlendiği için içerik
+                          // yalnızca görünen şerit kadar alt boşluk ayırır.
+                          ? MediaQuery(
+                              data: MediaQuery.of(context).copyWith(
+                                padding: MediaQuery.paddingOf(context).copyWith(
+                                  bottom: rawBottomSafePadding +
+                                      kRouteBuilderNavPeekHeight,
+                                ),
+                              ),
+                              child: widget.tabBodies[activeTab] ??
+                                  const SizedBox.shrink(),
+                            )
+                          : widget.tabBodies[activeTab] ??
+                              const SizedBox.shrink(),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-          bottomNavigationBar: _LiquidGlassBottomNavBar(
-            activeTab: activeTab,
-            onSelectTab: widget.viewModel.selectTab,
+          bottomNavigationBar: _PeekableBottomNavBar(
+            isTucked: activeTab == BeenHereNavTab.compassRouteBuilder &&
+                !_isNavPeekExpanded,
+            canTuck: activeTab == BeenHereNavTab.compassRouteBuilder,
+            onExpand: () => _setNavPeekExpanded(true),
+            onCollapse: () => _setNavPeekExpanded(false),
+            child: _LiquidGlassBottomNavBar(
+              activeTab: activeTab,
+              onSelectTab: (BeenHereNavTab tab) {
+                if (tab == widget.viewModel.currentTab) {
+                  _setNavPeekExpanded(false);
+                }
+                widget.viewModel.selectTab(tab);
+              },
+            ),
           ),
         );
       },
@@ -400,6 +455,87 @@ class _AutoHideAppBar extends StatelessWidget implements PreferredSizeWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Rota oluşturma sekmesinde alt menüyü ekranın altına kaydırıp yalnızca
+/// [kRouteBuilderNavPeekHeight] kadarını gösteren sarmalayıcı.
+class _PeekableBottomNavBar extends StatelessWidget {
+  const _PeekableBottomNavBar({
+    required this.isTucked,
+    required this.canTuck,
+    required this.onExpand,
+    required this.onCollapse,
+    required this.child,
+  });
+
+  /// `_LiquidGlassBottomNavBar` kapsülünün yaklaşık yüksekliği.
+  static const double capsuleHeight = 56.0;
+
+  final bool isTucked;
+  final bool canTuck;
+  final VoidCallback onExpand;
+  final VoidCallback onCollapse;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final double bottomSafePadding = MediaQuery.paddingOf(context).bottom;
+    final double bottomPadding =
+        bottomSafePadding > 0 ? bottomSafePadding + 10 : 14;
+    final double hiddenOffset =
+        bottomPadding + capsuleHeight - kRouteBuilderNavPeekHeight;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: isTucked ? 1.0 : 0.0),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      child: child,
+      builder: (BuildContext context, double tuck, Widget? child) {
+        return Transform.translate(
+          key: const ValueKey<String>('bottom-nav-peek-translate'),
+          offset: Offset(0, hiddenOffset * tuck),
+          child: GestureDetector(
+            key: const ValueKey<String>('bottom-nav-peek-handle'),
+            behavior: HitTestBehavior.translucent,
+            onTap: isTucked ? onExpand : null,
+            onVerticalDragEnd: !canTuck
+                ? null
+                : (DragEndDetails details) {
+                    final double v = details.primaryVelocity ?? 0.0;
+                    if (v < -80) onExpand();
+                    if (v > 80) onCollapse();
+                  },
+            child: IgnorePointer(
+              ignoring: isTucked,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.topCenter,
+                children: [
+                  child!,
+                  if (tuck > 0.01)
+                    Positioned(
+                      top: 6,
+                      child: Opacity(
+                        opacity: tuck.clamp(0.0, 1.0),
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: BeenHereColors.textSecondary
+                                .withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
