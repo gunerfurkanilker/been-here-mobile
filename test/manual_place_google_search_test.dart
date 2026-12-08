@@ -6,6 +6,7 @@ import 'package:been_here_mobile/data/services/routes_api_service.dart';
 import 'package:been_here_mobile/ui/core/theme/been_here_theme.dart';
 import 'package:been_here_mobile/ui/features/route_builder/view_models/route_builder_view_model.dart';
 import 'package:been_here_mobile/ui/features/route_builder/views/route_builder_screen.dart';
+import 'package:been_here_mobile/ui/features/route_builder/views/route_swipe_deck_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -131,7 +132,10 @@ void main() {
             MaterialApp(
               theme:
                   isDark ? BeenHereTheme.darkTheme : BeenHereTheme.lightTheme,
-              home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
+              home: Scaffold(body: RouteBuilderScreen(
+                viewModel: vm,
+                deckStyle: RouteSwipeDeckStyle.classic,
+              )),
             ),
           );
           await tester.pumpAndSettle();

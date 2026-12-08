@@ -17,9 +17,13 @@ class RouteBuilderScreen extends StatefulWidget {
   const RouteBuilderScreen({
     super.key,
     required this.viewModel,
+    this.deckStyle = RouteSwipeDeckStyle.helm,
   });
 
   final RouteBuilderViewModel viewModel;
+
+  /// Keşif destesi görünümü (varsayılan: yeni dümenli tasarım).
+  final RouteSwipeDeckStyle deckStyle;
 
   @override
   State<RouteBuilderScreen> createState() => _RouteBuilderScreenState();
@@ -65,6 +69,7 @@ class _RouteBuilderScreenState extends State<RouteBuilderScreen> {
     return RouteSwipeDeckScreen(
       key: const ValueKey<String>('route-builder-swipe-deck-flow'),
       viewModel: widget.viewModel,
+      deckStyle: widget.deckStyle,
     );
   }
 }
