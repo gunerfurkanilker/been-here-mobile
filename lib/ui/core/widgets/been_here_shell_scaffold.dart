@@ -255,8 +255,11 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
         final title = _titleForTab(activeTab);
         final rawTopPadding = MediaQuery.paddingOf(context).top;
         final totalToolbarHeight = kToolbarHeight + rawTopPadding;
-        final effectiveToolbarHeight =
-            totalToolbarHeight * _barsAnimation.value;
+        // Rota oluşturma sürecinde üst bar hiç gösterilmez; önceki/sonraki
+        // adım kontrolleri her aşamanın kendi üst satırında durur.
+        final isAppBarHidden = activeTab == BeenHereNavTab.compassRouteBuilder;
+        final appBarFactor = isAppBarHidden ? 0.0 : _barsAnimation.value;
+        final effectiveToolbarHeight = totalToolbarHeight * appBarFactor;
         // Topbar gizlenirken veya gizlendiğinde çentikli cihazlarda body'nin
         // durum çubuğu alanına taşmaması için kalan üst güvenli alan korunur.
         final remainingTopSafePadding =
@@ -265,9 +268,9 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
         return Scaffold(
           extendBody: true,
           appBar: _AutoHideAppBar(
-            heightFactor: _barsAnimation.value,
+            heightFactor: appBarFactor,
             totalToolbarHeight: totalToolbarHeight,
-            isInteractive: _isAppBarVisible,
+            isInteractive: _isAppBarVisible && !isAppBarHidden,
             child: AppBar(
               titleSpacing: 16,
               elevation: 0,
@@ -322,6 +325,8 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
               ],
             ),
           ),
+          // Üst bar gizliyken durum çubuğu alanı içerikle aynı renkte kalır.
+          backgroundColor: isAppBarHidden ? BeenHereColors.background : null,
           body: NotificationListener<ScrollNotification>(
             onNotification: _handleScrollNotification,
             child: Padding(

@@ -94,15 +94,20 @@ void main() {
       expect(find.byTooltip('Mekanlar').hitTestable(), findsOneWidget);
       expect(tester.getRect(find.byTooltip('Mekanlar')), initialBottomNavRect);
 
-      // Sekmeyi Rota Oluştur'a değiştir
+      // Sekmeyi Rota Oluştur'a değiştir: bu sekmede üst bar hiç gösterilmez
+      // (önceki/sonraki adım kontrolleri aşamaların kendi üst satırında).
       viewModel.selectTab(BeenHereNavTab.compassRouteBuilder);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));
-
-      // Sekme değişince Topbar otomatik olarak görünür olmalı
-      expect(find.text('Mekanlar'), findsOneWidget);
-      expect(find.byType(AppBar).hitTestable(), findsOneWidget);
+      expect(find.byType(AppBar).hitTestable(), findsNothing);
       expect(find.text('Builder Item 0'), findsOneWidget);
+
+      // Başka sekmeye geçince gizli olan Topbar otomatik olarak görünür olmalı
+      viewModel.selectTab(BeenHereNavTab.home);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.text('Rotalar'), findsOneWidget);
+      expect(find.byType(AppBar).hitTestable(), findsOneWidget);
     },
   );
 
