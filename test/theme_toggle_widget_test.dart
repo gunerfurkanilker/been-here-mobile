@@ -24,23 +24,31 @@ void main() {
   test('BeenHereThemeController: Reaktif tema yönetimi ve dinamik renk eşleşmesi', () {
     final controller = BeenHereThemeController.instance;
 
-    // Başlangıç: Karanlık Tema (ColorHunt: #202734, #36415A, #B7D894, #E0F8C7)
+    // Başlangıç: Karanlık Tema (Özgün Rota koyu paleti)
     controller.setDark();
     expect(controller.isDark, isTrue);
     expect(controller.themeMode, ThemeMode.dark);
-    expect(BeenHereColors.background, const Color(0xFF202734));
-    expect(BeenHereColors.surface, const Color(0xFF36415A));
-    expect(BeenHereColors.surfaceElevated, const Color(0xFF414E6B));
-    expect(BeenHereColors.primaryCompass, const Color(0xFFB7D894));
-    expect(BeenHereColors.verifiedEmerald, const Color(0xFFB7D894));
-    expect(BeenHereColors.secondaryAmber, const Color(0xFFE0F8C7));
-    expect(BeenHereColors.goldLeague, const Color(0xFFE0F8C7));
-    expect(BeenHereColors.textPrimary, const Color(0xFFF1F5EE));
-    expect(BeenHereColors.textSecondary, const Color(0xFFB3BED1));
-    expect(BeenHereColors.borderSubtle, const Color(0xFF4B597A));
+    expect(BeenHereColors.background, const Color(0xFF131622));
+    expect(BeenHereColors.surface, const Color(0xFF1B1F2E));
+    expect(BeenHereColors.surfaceContainer, const Color(0xFF24293D));
+    expect(BeenHereColors.surfaceElevated, const Color(0xFF2E344B));
+    expect(BeenHereColors.primary, const Color(0xFF90F399));
+    expect(BeenHereColors.primaryCompass, const Color(0xFF90F399));
+    expect(BeenHereColors.onPrimary, const Color(0xFF003912));
+    expect(BeenHereColors.verifiedEmerald, const Color(0xFF74D680));
+    expect(BeenHereColors.secondaryAmber, const Color(0xFFA9D1A7));
+    expect(BeenHereColors.goldLeague, const Color(0xFFFBBF24));
+    expect(BeenHereColors.textPrimary, const Color(0xFFF8FAFC));
+    expect(BeenHereColors.textSecondary, const Color(0xFF9CA6BE));
+    expect(BeenHereColors.borderSubtle, const Color(0xFF333A52));
+    expect(BeenHereColors.error, const Color(0xFFFFB4AB));
     expect(
       BeenHereTheme.darkTheme.colorScheme.onPrimary,
-      BeenHereDarkColors.background,
+      const Color(0xFF003912),
+    );
+    expect(
+      BeenHereTheme.darkTheme.colorScheme.surfaceContainerHighest,
+      const Color(0xFF383F59),
     );
     expect(BeenHereTheme.fontFamily, 'Poppins');
     expect(
@@ -48,28 +56,28 @@ void main() {
       'Poppins',
     );
 
-    // Tema Değişimi: Aydınlık Tema (ColorHunt: #FFFDF6, #FAF6E9, #DDEB9D, #A0C878)
+    // Tema Değişimi: Aydınlık Tema (Özgün Rota aydınlık paleti)
     controller.toggleTheme();
     expect(controller.isDark, isFalse);
     expect(controller.themeMode, ThemeMode.light);
-    expect(BeenHereColors.background, const Color(0xFFFFFDF6));
-    expect(BeenHereColors.surface, const Color(0xFFFAF6E9));
-    expect(BeenHereColors.surfaceElevated, const Color(0xFFF1EEDB));
-    expect(BeenHereColors.primaryCompass, const Color(0xFFA0C878));
-    expect(BeenHereLightColors.softSky, const Color(0xFFDDEB9D));
-    expect(BeenHereColors.secondaryAmber, const Color(0xFF557C34));
-    expect(BeenHereColors.verifiedEmerald, const Color(0xFF3E6B2C));
-    expect(BeenHereColors.goldLeague, const Color(0xFF8C6D23));
-    expect(BeenHereColors.textPrimary, const Color(0xFF1F2B1B));
-    expect(BeenHereColors.textSecondary, const Color(0xFF53614C));
-    expect(BeenHereColors.borderSubtle, const Color(0xFFE0DEC9));
+    expect(BeenHereColors.background, const Color(0xFFF6FBF1));
+    expect(BeenHereColors.surface, const Color(0xFFF6FBF1));
+    expect(BeenHereColors.surfaceElevated, const Color(0xFFE4EAE0));
+    expect(BeenHereColors.primaryCompass, const Color(0xFF006E29));
+    expect(BeenHereLightColors.softSky, const Color(0xFFC1EABF));
+    expect(BeenHereColors.secondaryAmber, const Color(0xFF436745));
+    expect(BeenHereColors.verifiedEmerald, const Color(0xFF006E29));
+    expect(BeenHereColors.goldLeague, const Color(0xFFFBBF24));
+    expect(BeenHereColors.textPrimary, const Color(0xFF171D17));
+    expect(BeenHereColors.textSecondary, const Color(0xFF3F4A3E));
+    expect(BeenHereColors.borderSubtle, const Color(0xFFBECABA));
     expect(
       BeenHereTheme.lightTheme.colorScheme.onPrimary,
-      BeenHereLightColors.textPrimary,
+      const Color(0xFFFFFFFF),
     );
     expect(
       BeenHereTheme.lightTheme.colorScheme.primaryContainer,
-      const Color(0xFFDDEB9D),
+      const Color(0xFF74D680),
     );
     expect(
       BeenHereTheme.lightTheme.textTheme.bodyMedium?.fontFamily,
