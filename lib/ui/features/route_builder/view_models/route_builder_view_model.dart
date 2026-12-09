@@ -5655,20 +5655,6 @@ class RouteBuilderViewModel extends ChangeNotifier
   bool get hasLoadedRemoteSwipeDeck => _hasLoadedRemoteSwipeDeck;
   int _swipeDeckLoadGeneration = 0;
 
-  /// Dümenli keşif destesinin üstündeki kategori hapı (`null` = Tümü).
-  DeckPlaceCategory? _deckPlaceCategory;
-  DeckPlaceCategory? get deckPlaceCategory => _deckPlaceCategory;
-
-  /// Kategori hapı değişince deste backend'den `ui_category` ile yeniden yüklenir.
-  void setDeckPlaceCategory(DeckPlaceCategory? category) {
-    if (_deckPlaceCategory == category) return;
-    _deckPlaceCategory = category;
-    notifyListeners();
-    if (isSwipeDeckRemoteEnabled) {
-      unawaited(loadSwipeDeckPlaces());
-    }
-  }
-
   // --- Canlı DB Gezgin Filtresi Durumları ---
   List<DeckTravelerItem> _remoteLocalDeckTravelers = <DeckTravelerItem>[];
   List<DeckTravelerItem> _remoteGlobalDeckTravelers = <DeckTravelerItem>[];
@@ -6440,7 +6426,6 @@ class RouteBuilderViewModel extends ChangeNotifier
         cities: effectiveSelectedCityNames,
         sourceModes: _activeDeckSourceModes,
         travelerIds: _resolveSelectedTravelerApiTokens(),
-        uiCategory: _deckPlaceCategory?.apiValue,
         sort: 'RANDOM',
         lang: lang,
         limit: 40,
@@ -7011,15 +6996,6 @@ class RouteBuilderViewModel extends ChangeNotifier
     final list = remainingDeckPlaces;
     if (list.isEmpty) return null;
     return list[_currentDeckIndex.clamp(0, list.length - 1)];
-  }
-
-  /// Aktif mekanın destedeki komşusu (`+1` sonraki, `-1` önceki; uçlarda
-  /// başa/sona sarar). Tek mekan kaldıysa `null`.
-  SwipeDeckPlaceItem? adjacentDeckPlace(int direction) {
-    final list = remainingDeckPlaces;
-    if (list.length <= 1 || direction == 0) return null;
-    final int currentIdx = _currentDeckIndex.clamp(0, list.length - 1);
-    return list[(currentIdx + direction.sign) % list.length];
   }
 
   /// Aktif mekanı kategorize etmeden (sonraya bırakarak) sıradaki mekana geçer.

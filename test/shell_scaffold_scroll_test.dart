@@ -67,7 +67,7 @@ void main() {
                   child: Text('Home Item $i'),
                 ),
               ),
-              BeenHereNavTab.placeSearch: ListView.builder(
+              BeenHereNavTab.compassRouteBuilder: ListView.builder(
                 itemCount: 50,
                 itemBuilder: (_, i) => SizedBox(
                   height: 60,
@@ -94,8 +94,8 @@ void main() {
       expect(find.byTooltip('Mekanlar').hitTestable(), findsOneWidget);
       expect(tester.getRect(find.byTooltip('Mekanlar')), initialBottomNavRect);
 
-      // Sekmeyi Mekanlar'a değiştir
-      viewModel.selectTab(BeenHereNavTab.placeSearch);
+      // Sekmeyi Rota Oluştur'a değiştir
+      viewModel.selectTab(BeenHereNavTab.compassRouteBuilder);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));
 
@@ -103,12 +103,6 @@ void main() {
       expect(find.text('Mekanlar'), findsOneWidget);
       expect(find.byType(AppBar).hitTestable(), findsOneWidget);
       expect(find.text('Builder Item 0'), findsOneWidget);
-
-      // Rota Oluştur sekmesinde Topbar hiç gösterilmez
-      viewModel.selectTab(BeenHereNavTab.compassRouteBuilder);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 450));
-      expect(find.byType(AppBar).hitTestable(), findsNothing);
     },
   );
 

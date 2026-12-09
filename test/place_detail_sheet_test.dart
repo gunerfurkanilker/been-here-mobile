@@ -171,10 +171,7 @@ void main() {
           home: Scaffold(
             body: ListenableBuilder(
               listenable: vm,
-              builder: (_, _) => RouteSwipeDeckScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+              builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
             ),
           ),
         ),
@@ -274,10 +271,7 @@ void main() {
           home: Scaffold(
             body: ListenableBuilder(
               listenable: vm,
-              builder: (_, _) => RouteSwipeDeckScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+              builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
             ),
           ),
         ),
