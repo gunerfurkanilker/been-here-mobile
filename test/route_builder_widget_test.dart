@@ -2545,10 +2545,7 @@ void main() {
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
             home: Scaffold(
-              body: RouteBuilderScreen(
-                viewModel: viewModel,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+              body: RouteBuilderScreen(viewModel: viewModel),
             ),
           ),
         );
@@ -2862,10 +2859,7 @@ void main() {
                   ? BeenHereTheme.darkTheme
                   : BeenHereTheme.lightTheme,
               home: Scaffold(
-                body: RouteBuilderScreen(
-                viewModel: viewModel,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+                body: RouteBuilderScreen(viewModel: viewModel),
               ),
             ),
           );
@@ -3177,10 +3171,7 @@ void main() {
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
             home: Scaffold(
-              body: RouteBuilderScreen(
-                viewModel: viewModel,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+              body: RouteBuilderScreen(viewModel: viewModel),
             ),
           ),
         );
@@ -3962,10 +3953,7 @@ void main() {
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
             home: Scaffold(
-              body: RouteBuilderScreen(
-                viewModel: viewModel,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+              body: RouteBuilderScreen(viewModel: viewModel),
             ),
           ),
         );
@@ -4200,10 +4188,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -4287,10 +4272,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -4349,10 +4331,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -4489,10 +4468,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -4586,10 +4562,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -4663,10 +4636,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -4814,10 +4784,7 @@ void main() {
               theme: isDark
                   ? BeenHereTheme.darkTheme
                   : BeenHereTheme.lightTheme,
-              home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+              home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
             ),
           );
           await tester.pumpAndSettle();
@@ -5028,10 +4995,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -5200,10 +5164,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -5401,7 +5362,6 @@ void main() {
                 body: RouteBuilderScreen(
                   key: ValueKey<bool>(isDark),
                   viewModel: vm,
-                  deckStyle: RouteSwipeDeckStyle.classic,
                 ),
               ),
             ),
@@ -5504,10 +5464,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -5616,10 +5573,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -5702,10 +5656,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: BeenHereTheme.darkTheme,
-            home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+            home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
           ),
         );
         await tester.pumpAndSettle();
@@ -5883,10 +5834,7 @@ void main() {
               theme: isDark
                   ? BeenHereTheme.darkTheme
                   : BeenHereTheme.lightTheme,
-              home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+              home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
             ),
           );
           await tester.pumpAndSettle();
@@ -6380,10 +6328,7 @@ void main() {
                 theme: isDark
                     ? BeenHereTheme.darkTheme
                     : BeenHereTheme.lightTheme,
-                home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+                home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
               ),
             );
             await tester.pump();
@@ -6552,10 +6497,7 @@ void main() {
                 theme: isDark
                     ? BeenHereTheme.darkTheme
                     : BeenHereTheme.lightTheme,
-                home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+                home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
               ),
             );
             await tester.pumpAndSettle();
@@ -7206,10 +7148,7 @@ void main() {
                 theme: isDark
                     ? BeenHereTheme.darkTheme
                     : BeenHereTheme.lightTheme,
-                home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+                home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
               ),
             );
             await tester.pumpAndSettle();
@@ -7332,10 +7271,7 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               theme: BeenHereTheme.darkTheme,
-              home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+              home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
             ),
           );
           await tester.pumpAndSettle();
@@ -7392,10 +7328,7 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               theme: BeenHereTheme.darkTheme,
-              home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+              home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
             ),
           );
           await tester.pumpAndSettle();
@@ -7492,10 +7425,7 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               theme: BeenHereTheme.darkTheme,
-              home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+              home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
             ),
           );
           await tester.pumpAndSettle();
@@ -7690,10 +7620,7 @@ void main() {
                 theme: isDark
                     ? BeenHereTheme.darkTheme
                     : BeenHereTheme.lightTheme,
-                home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+                home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
               ),
             );
             await tester.pumpAndSettle();
@@ -9312,7 +9239,6 @@ void main() {
                   body: RouteBuilderScreen(
                     key: ValueKey<bool>(isDark),
                     viewModel: vm,
-                    deckStyle: RouteSwipeDeckStyle.classic,
                   ),
                 ),
               ),
@@ -9603,10 +9529,7 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               theme: BeenHereTheme.darkTheme,
-              home: Scaffold(body: RouteSwipeDeckScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+              home: Scaffold(body: RouteSwipeDeckScreen(viewModel: vm)),
             ),
           );
           await tester.pumpAndSettle();
@@ -9674,10 +9597,7 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               theme: BeenHereTheme.darkTheme,
-              home: Scaffold(body: RouteBuilderScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              )),
+              home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
             ),
           );
           await tester.pumpAndSettle();
@@ -10365,7 +10285,6 @@ void main() {
                   body: RouteSwipeDeckScreen(
                     key: ValueKey<bool>(isDark),
                     viewModel: vm,
-                    deckStyle: RouteSwipeDeckStyle.classic,
                   ),
                 ),
               ),
@@ -10606,10 +10525,7 @@ void main() {
             home: Scaffold(
               body: ListenableBuilder(
                 listenable: vm,
-                builder: (_, _) => RouteSwipeDeckScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+                builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
               ),
             ),
           ),
@@ -10750,7 +10666,6 @@ void main() {
                   builder: (_, _) => RouteSwipeDeckScreen(
                     key: ValueKey<bool>(isLight),
                     viewModel: vm,
-                    deckStyle: RouteSwipeDeckStyle.classic,
                   ),
                 ),
               ),
@@ -10936,10 +10851,7 @@ void main() {
             home: Scaffold(
               body: ListenableBuilder(
                 listenable: vm,
-                builder: (_, _) => RouteSwipeDeckScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+                builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
               ),
             ),
           ),
@@ -11229,10 +11141,7 @@ void main() {
             home: Scaffold(
               body: ListenableBuilder(
                 listenable: vm,
-                builder: (_, _) => RouteSwipeDeckScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+                builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
               ),
             ),
           ),
@@ -11385,10 +11294,7 @@ void main() {
             home: Scaffold(
               body: ListenableBuilder(
                 listenable: vm,
-                builder: (_, _) => RouteSwipeDeckScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+                builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
               ),
             ),
           ),
@@ -11566,10 +11472,7 @@ void main() {
             home: Scaffold(
               body: ListenableBuilder(
                 listenable: vm,
-                builder: (_, _) => RouteSwipeDeckScreen(
-                viewModel: vm,
-                deckStyle: RouteSwipeDeckStyle.classic,
-              ),
+                builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
               ),
             ),
           ),
@@ -11746,7 +11649,6 @@ void main() {
                   builder: (_, _) => RouteSwipeDeckScreen(
                     key: ValueKey<bool>(isLight),
                     viewModel: vm,
-                    deckStyle: RouteSwipeDeckStyle.classic,
                   ),
                 ),
               ),

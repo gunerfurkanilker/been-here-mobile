@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -17,11 +16,8 @@ import 'place_detail_sheet_sections.dart';
 import 'route_day_planning_view.dart';
 import 'route_parameters_selectors.dart';
 import 'route_requirements_view.dart';
-import 'ship_wheel_path.dart';
 
 export 'genie_effect_painter.dart';
-
-part 'helm_discovery_deck_view.dart';
 
 /// 3 Aşamalı Rota Oluşturma Akışı (`Mekanlar` → `Planlama` → `Gereksinimler`):
 /// 1) Wireframe 1: 3'lü Rota Kurgulama Modu Seçim Ekranı (Özgün Rota, Gezgin Rotaları, Özel Turlar)
@@ -29,28 +25,15 @@ part 'helm_discovery_deck_view.dart';
 /// 3) Aşama 2 (`Planlama`): Günlük / Esnek Rota Planlama & Seyahat Parametreleri Ekranı
 /// 4) Aşama 3 (`Gereksinimler`): Konaklama, Ulaşım & Kişiye Özel Evraklar Ekranı
 /// 5) İstisna Kuralı: Özel Turlar (Tur Şirketleri) Özel Yönlendirme Ekranı
-/// Aşama 1 (`Mekanlar`) keşif destesinin görünümü.
-enum RouteSwipeDeckStyle {
-  /// Yeni tasarım: alttaki gemi dümeniyle çevrilen deste + kategori hapları.
-  helm,
-
-  /// Önceki tasarım: sağa/sola kaydırma (Genie) ve yan mini desteler.
-  classic,
-}
-
 class RouteSwipeDeckScreen extends StatelessWidget {
   const RouteSwipeDeckScreen({
     super.key,
     required this.viewModel,
     this.onBackToParameters,
     this.onPickDocumentFile,
-    this.deckStyle = RouteSwipeDeckStyle.helm,
   });
 
   final RouteBuilderViewModel viewModel;
-
-  /// Keşif destesi görünümü; eski tasarım `classic` ile hâlâ kullanılabilir.
-  final RouteSwipeDeckStyle deckStyle;
   final VoidCallback? onBackToParameters;
   final Future<PickedRouteDocumentFile?> Function()? onPickDocumentFile;
 
@@ -84,16 +67,10 @@ class RouteSwipeDeckScreen extends StatelessWidget {
                   viewModel: viewModel,
                   onBackToParameters: () => _handleBackToParameters(context),
                 ),
-              RouteCreationStage.swipeDeck => switch (deckStyle) {
-                  RouteSwipeDeckStyle.helm => _HelmRouteSwipeDeckStageView(
-                      key: const ValueKey<String>('helm-deck-stage-view'),
-                      viewModel: viewModel,
-                    ),
-                  RouteSwipeDeckStyle.classic => _RouteSwipeDeckStageView(
-                      key: const ValueKey<String>('swipe-deck-stage-view'),
-                      viewModel: viewModel,
-                    ),
-                },
+              RouteCreationStage.swipeDeck => _RouteSwipeDeckStageView(
+                  key: const ValueKey<String>('swipe-deck-stage-view'),
+                  viewModel: viewModel,
+                ),
               RouteCreationStage.dayPlanning => RouteDayPlanningView(
                   key: const ValueKey<String>('route-day-planning-view'),
                   viewModel: viewModel,
@@ -702,10 +679,7 @@ class _RouteSwipeDeckStageView extends StatefulWidget {
 }
 
 class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
-    with TickerProviderStateMixin, _RouteDeckSheetsMixin<_RouteSwipeDeckStageView> {
-  @override
-  RouteBuilderViewModel get deckViewModel => widget.viewModel;
-
+    with TickerProviderStateMixin {
   /// Canlı sürükleme sırasında yarı-damlacık tavanına ulaşılan yatay mesafe (px).
   static const double maxInteractiveGenieDistance = 110.0;
 
@@ -1257,6 +1231,888 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       return;
     }
     _startSwipeOutAnimation(isRight: isRight);
+  }
+
+  Future<void> _showRouteSettingsSheet(BuildContext context) async {
+    HapticFeedback.selectionClick();
+    final vm = widget.viewModel;
+    final initialCountryCodes = Set<String>.from(
+      vm.effectiveSelectedCountryCodes,
+    );
+    final initialCityKeys = Set<String>.from(vm.selectedCityKeys);
+
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: false,
+        useRootNavigator: true,
+        backgroundColor: BeenHereColors.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.zero,
+        ),
+        builder: (sheetContext) {
+          return _RouteSettingsSheetContent(
+            viewModel: vm,
+            onApply: () => Navigator.of(sheetContext).pop(),
+            onClose: () => Navigator.of(sheetContext).pop(),
+          );
+        },
+      );
+    } finally {
+      vm.clearManualLocationSearch();
+    }
+
+    if (!mounted) return;
+
+    final currentCountryCodes = vm.effectiveSelectedCountryCodes;
+    final currentCityKeys = vm.selectedCityKeys;
+    final locationsChanged =
+        !setEquals(initialCountryCodes, currentCountryCodes) ||
+            !setEquals(initialCityKeys, currentCityKeys);
+
+    if (!locationsChanged) {
+      return;
+    }
+
+    final affectedCount = vm.countAffectedSwipedPlacesForRemovedLocations(
+      previousCountryCodes: initialCountryCodes,
+      previousCityKeys: initialCityKeys,
+    );
+
+    if (affectedCount == 0) {
+      if (vm.isSwipeDeckRemoteEnabled) {
+        unawaited(vm.loadSwipeDeckPlaces());
+      }
+      return;
+    }
+
+    if (!context.mounted) return;
+    HapticFeedback.mediumImpact();
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        final isDark = BeenHereThemeController.instance.isDark;
+        final warningAccent =
+            isDark ? const Color(0xFFFFCA28) : const Color(0xFFD97706);
+        final dangerBg =
+            isDark ? const Color(0xFFE57373) : const Color(0xFFC62828);
+
+        return AlertDialog(
+          key: const ValueKey<String>(
+            'route-settings-location-change-warning',
+          ),
+          backgroundColor: BeenHereColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: BeenHereColors.borderSubtle),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+          contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          title: Row(
+            children: [
+              PhosphorIcon(
+                PhosphorIcons.warning(PhosphorIconsStyle.duotone),
+                size: 22,
+                color: warningAccent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Konum Değişikliği',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: BeenHereColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            'Kaldırdığınız konuma ait $affectedCount mekan seçiminiz (sağa/sola kaydırılan) listeden çıkarılacak. Diğer konumlardaki seçimleriniz korunacaktır. Devam etmek istiyor musunuz?',
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              color: BeenHereColors.textSecondary,
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey<String>(
+                'route-settings-location-warning-cancel',
+              ),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                vm.restoreLocationSelectionSnapshot(
+                  countryCodes: initialCountryCodes,
+                  cityKeys: initialCityKeys,
+                );
+              },
+              child: Text(
+                'Vazgeç',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: BeenHereColors.textSecondary,
+                ),
+              ),
+            ),
+            FilledButton(
+              key: const ValueKey<String>(
+                'route-settings-location-warning-confirm',
+              ),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                vm.pruneSwipedPlacesForCurrentLocations(
+                  previousCountryCodes: initialCountryCodes,
+                  previousCityKeys: initialCityKeys,
+                );
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: dangerBg,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text(
+                'Devam Et',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showManualPlaceSearchSheet(BuildContext context) {
+    HapticFeedback.selectionClick();
+    String searchQuery = '';
+    if (widget.viewModel.isSwipeDeckRemoteEnabled) {
+      unawaited(widget.viewModel.searchDeckPlacesRemote(''));
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: BeenHereColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return ListenableBuilder(
+              listenable: widget.viewModel,
+              builder: (_, _) {
+                final vm = widget.viewModel;
+                final results = vm.searchCatalogPlaces(searchQuery);
+                final selectedIds =
+                    vm.selectedDeckPlaces.map((p) => p.id).toSet();
+
+                return SafeArea(
+                  key: const ValueKey<String>('swipe-deck-manual-search-sheet'),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(ctx).height * 0.80,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        18,
+                        16,
+                        18,
+                        MediaQuery.viewInsetsOf(ctx).bottom + 16,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Elle Mekan Arama',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: BeenHereColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: () =>
+                                    Navigator.of(sheetContext).pop(),
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  color: BeenHereColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            key: const ValueKey<String>(
+                              'manual-place-search-input',
+                            ),
+                            onChanged: (val) {
+                              setModalState(() => searchQuery = val);
+                              if (vm.isSwipeDeckRemoteEnabled) {
+                                unawaited(vm.searchDeckPlacesRemote(val));
+                              }
+                            },
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: BeenHereColors.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Mekan, şehir veya ülke ara...',
+                              hintStyle: TextStyle(
+                                fontSize: 13,
+                                color: BeenHereColors.textSecondary,
+                              ),
+                              prefixIcon: Icon(
+                                Icons.search_rounded,
+                                color: BeenHereColors.textSecondary,
+                              ),
+                              filled: true,
+                              fillColor: BeenHereColors.background,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(
+                                  color: BeenHereColors.borderSubtle,
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(
+                                  color: BeenHereColors.borderSubtle,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Flexible(
+                            child: _buildManualSearchBody(
+                              vm: vm,
+                              searchQuery: searchQuery,
+                              results: results,
+                              selectedIds: selectedIds,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// Elle Mekan Arama çekmecesinin gövdesi: DB sonuçları, DB'de sonuç yoksa
+  /// "arama motorlarında aramak ister misiniz?" sorusu ve onaylı Google araması.
+  Widget _buildManualSearchBody({
+    required RouteBuilderViewModel vm,
+    required String searchQuery,
+    required List<SwipeDeckPlaceItem> results,
+    required Set<String> selectedIds,
+  }) {
+    final remote = vm.isSwipeDeckRemoteEnabled;
+    if (remote && vm.isSearchingRemoteDeckPlaces && results.isEmpty) {
+      return const Padding(
+        key: ValueKey<String>('manual-search-loading-indicator'),
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2.6)),
+      );
+    }
+    if (remote &&
+        vm.remoteManualSearchErrorMessage != null &&
+        results.isEmpty) {
+      return _buildManualSearchMessage(
+        message: vm.remoteManualSearchErrorMessage!,
+        actionLabel: 'Tekrar Dene',
+        onAction: () => unawaited(vm.searchDeckPlacesRemote(searchQuery)),
+      );
+    }
+    if (results.isNotEmpty) {
+      return _buildManualSearchResultsList(
+        vm: vm,
+        places: results,
+        selectedIds: selectedIds,
+      );
+    }
+
+    final trimmedQuery = searchQuery.trim();
+    final googleStatus = vm.manualGoogleSearchStatus;
+    final isGoogleStateForQuery = vm.manualGoogleSearchQuery == trimmedQuery;
+
+    if (remote && isGoogleStateForQuery) {
+      switch (googleStatus) {
+        case ManualGoogleSearchStatus.searching:
+          return Padding(
+            key: const ValueKey<String>('manual-google-search-loading'),
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: CircularProgressIndicator(strokeWidth: 2.6),
+                ),
+                const SizedBox(height: 14),
+                _buildSearchedLocationsLine(vm),
+              ],
+            ),
+          );
+        case ManualGoogleSearchStatus.error:
+          return _buildManualSearchMessage(
+            message: vm.manualGoogleSearchErrorMessage ??
+                'Arama motorunda arama yapılırken bir hata oluştu.',
+            actionLabel: 'Tekrar Dene',
+            onAction: () =>
+                unawaited(vm.searchDeckPlacesOnGoogle(trimmedQuery)),
+          );
+        case ManualGoogleSearchStatus.done:
+          final googleResults = vm.manualGoogleSearchResults;
+          if (googleResults.isEmpty) {
+            return Column(
+              key: const ValueKey<String>('manual-google-search-empty'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildManualSearchMessage(
+                  message: 'Seçili konumlarda bu mekanı bulamadık.',
+                ),
+                _buildSearchedLocationsLine(vm),
+              ],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _buildSearchedLocationsLine(
+                  vm,
+                  textAlign: TextAlign.start,
+                ),
+              ),
+              Flexible(
+                child: _buildManualSearchResultsList(
+                  vm: vm,
+                  places: googleResults,
+                  selectedIds: selectedIds,
+                ),
+              ),
+            ],
+          );
+        case ManualGoogleSearchStatus.idle:
+          break;
+      }
+    }
+
+    if (vm.shouldOfferManualGoogleSearch(searchQuery)) {
+      return Container(
+        key: const ValueKey<String>('manual-google-search-prompt'),
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: BeenHereColors.background,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: BeenHereColors.borderSubtle),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PhosphorIcon(
+              PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.duotone),
+              size: 28,
+              color: BeenHereColors.textSecondary,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Arattığınız mekanı bulamadık, bu mekanı arama motorlarında aramak ister misiniz?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                height: 1.35,
+                color: BeenHereColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton(
+              key: const ValueKey<String>('manual-google-search-button'),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                unawaited(vm.searchDeckPlacesOnGoogle(trimmedQuery));
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: BeenHereColors.primaryCompass,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 28,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text(
+                'Ara',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _buildManualSearchMessage(message: 'Eşleşen mekan bulunamadı.');
+  }
+
+  /// "Aranan konumlar: Almanya, Paris" satırı.
+  Widget _buildSearchedLocationsLine(
+    RouteBuilderViewModel vm, {
+    TextAlign textAlign = TextAlign.center,
+  }) {
+    final label = vm.manualGoogleSearchLocationsLabel;
+    if (label.isEmpty) return const SizedBox.shrink();
+    return Text.rich(
+      key: const ValueKey<String>('manual-google-search-locations'),
+      TextSpan(
+        children: [
+          TextSpan(
+            text: 'Aranan konumlar: ',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: BeenHereColors.textPrimary,
+            ),
+          ),
+          TextSpan(text: label),
+        ],
+      ),
+      textAlign: textAlign,
+      style: TextStyle(fontSize: 12.5, color: BeenHereColors.textSecondary),
+    );
+  }
+
+  Widget _buildManualSearchMessage({
+    required String message,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: BeenHereColors.textSecondary,
+            ),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 10),
+            FilledButton.tonal(onPressed: onAction, child: Text(actionLabel)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildManualSearchResultsList({
+    required RouteBuilderViewModel vm,
+    required List<SwipeDeckPlaceItem> places,
+    required Set<String> selectedIds,
+  }) {
+    return ListView.separated(
+      shrinkWrap: true,
+      itemCount: places.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, idx) {
+        final place = places[idx];
+        final isAdded = selectedIds.contains(place.id);
+
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: BeenHereColors.background,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isAdded
+                  ? BeenHereColors.verifiedEmerald
+                  : BeenHereColors.borderSubtle,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      place.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: BeenHereColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: BeenHereColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                key: ValueKey<String>('manual-search-add-${place.id}'),
+                onPressed: isAdded
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        vm.addPlaceToSelectedManually(place);
+                      },
+                style: FilledButton.styleFrom(
+                  backgroundColor: isAdded
+                      ? BeenHereColors.verifiedEmerald.withValues(alpha: 0.16)
+                      : BeenHereColors.primaryCompass,
+                  foregroundColor: isAdded
+                      ? BeenHereColors.verifiedEmerald
+                      : Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                ),
+                child: Text(
+                  isAdded ? 'Seçildi ✓' : '+ Ekle',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showDismissedPlacesSheet(BuildContext context) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: BeenHereColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return ListenableBuilder(
+          listenable: widget.viewModel,
+          builder: (ctx, _) {
+            final vm = widget.viewModel;
+            final dismissed = vm.dismissedDeckPlaces;
+
+            return SafeArea(
+              key: const ValueKey<String>('swipe-deck-dismissed-sheet'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Seçilmemiş Mekanlar (Sola Kaydırılmış) (${dismissed.length})',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: BeenHereColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            color: BeenHereColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (dismissed.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        child: Text(
+                          'Henüz sola kaydırılmış mekan bulunmuyor.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: BeenHereColors.textSecondary,
+                          ),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: dismissed.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final place = dismissed[idx];
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: BeenHereColors.background,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: BeenHereColors.borderSubtle,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          place.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: BeenHereColors.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: BeenHereColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  TextButton(
+                                    key: ValueKey<String>(
+                                      'dismissed-to-selected-${place.id}',
+                                    ),
+                                    onPressed: () {
+                                      HapticFeedback.selectionClick();
+                                      vm.moveDismissedPlaceToSelected(place);
+                                    },
+                                    child: const Text('Seçili Listeye Al'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showSelectedPlacesSheet(BuildContext context) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: BeenHereColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return ListenableBuilder(
+          listenable: widget.viewModel,
+          builder: (ctx, _) {
+            final vm = widget.viewModel;
+            final selected = vm.selectedDeckPlaces;
+
+            return SafeArea(
+              key: const ValueKey<String>('swipe-deck-selected-sheet'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Seçili Mekanlar (Sağa Kaydırılanlar) (${selected.length})',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: BeenHereColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            color: BeenHereColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (selected.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        child: Text(
+                          'Henüz sağa kaydırılan veya seçilen mekan bulunmuyor.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: BeenHereColors.textSecondary,
+                          ),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: selected.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final place = selected[idx];
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: BeenHereColors.background,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: BeenHereColors.verifiedEmerald
+                                      .withValues(alpha: 0.55),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 24,
+                                    height: 24,
+                                    decoration: BoxDecoration(
+                                      color: BeenHereColors.verifiedEmerald
+                                          .withValues(alpha: 0.18),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      '${idx + 1}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: BeenHereColors.verifiedEmerald,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          place.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: BeenHereColors.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: BeenHereColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: ValueKey<String>(
+                                      'selected-remove-${place.id}',
+                                    ),
+                                    onPressed: () {
+                                      HapticFeedback.lightImpact();
+                                      vm.removeSelectedDeckPlace(place);
+                                    },
+                                    icon: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 19,
+                                      color: BeenHereColors.primaryCompass,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -2036,894 +2892,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Klasik ve dümenli deste görünümlerinin ortak kullandığı alt sayfalar
-/// (konum filtresi, elle mekan arama, seçilen / seçilmeyen mekan listeleri).
-mixin _RouteDeckSheetsMixin<T extends StatefulWidget> on State<T> {
-  RouteBuilderViewModel get deckViewModel;
-
-  Future<void> _showRouteSettingsSheet(BuildContext context) async {
-    HapticFeedback.selectionClick();
-    final vm = deckViewModel;
-    final initialCountryCodes = Set<String>.from(
-      vm.effectiveSelectedCountryCodes,
-    );
-    final initialCityKeys = Set<String>.from(vm.selectedCityKeys);
-
-    try {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: false,
-        useRootNavigator: true,
-        backgroundColor: BeenHereColors.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.zero,
-        ),
-        builder: (sheetContext) {
-          return _RouteSettingsSheetContent(
-            viewModel: vm,
-            onApply: () => Navigator.of(sheetContext).pop(),
-            onClose: () => Navigator.of(sheetContext).pop(),
-          );
-        },
-      );
-    } finally {
-      vm.clearManualLocationSearch();
-    }
-
-    if (!mounted) return;
-
-    final currentCountryCodes = vm.effectiveSelectedCountryCodes;
-    final currentCityKeys = vm.selectedCityKeys;
-    final locationsChanged =
-        !setEquals(initialCountryCodes, currentCountryCodes) ||
-            !setEquals(initialCityKeys, currentCityKeys);
-
-    if (!locationsChanged) {
-      return;
-    }
-
-    final affectedCount = vm.countAffectedSwipedPlacesForRemovedLocations(
-      previousCountryCodes: initialCountryCodes,
-      previousCityKeys: initialCityKeys,
-    );
-
-    if (affectedCount == 0) {
-      if (vm.isSwipeDeckRemoteEnabled) {
-        unawaited(vm.loadSwipeDeckPlaces());
-      }
-      return;
-    }
-
-    if (!context.mounted) return;
-    HapticFeedback.mediumImpact();
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        final isDark = BeenHereThemeController.instance.isDark;
-        final warningAccent =
-            isDark ? const Color(0xFFFFCA28) : const Color(0xFFD97706);
-        final dangerBg =
-            isDark ? const Color(0xFFE57373) : const Color(0xFFC62828);
-
-        return AlertDialog(
-          key: const ValueKey<String>(
-            'route-settings-location-change-warning',
-          ),
-          backgroundColor: BeenHereColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: BeenHereColors.borderSubtle),
-          ),
-          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-          contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-          title: Row(
-            children: [
-              PhosphorIcon(
-                PhosphorIcons.warning(PhosphorIconsStyle.duotone),
-                size: 22,
-                color: warningAccent,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Konum Değişikliği',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: BeenHereColors.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            'Kaldırdığınız konuma ait $affectedCount mekan seçiminiz (sağa/sola kaydırılan) listeden çıkarılacak. Diğer konumlardaki seçimleriniz korunacaktır. Devam etmek istiyor musunuz?',
-            style: TextStyle(
-              fontSize: 13.5,
-              height: 1.45,
-              color: BeenHereColors.textSecondary,
-            ),
-          ),
-          actions: [
-            TextButton(
-              key: const ValueKey<String>(
-                'route-settings-location-warning-cancel',
-              ),
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                vm.restoreLocationSelectionSnapshot(
-                  countryCodes: initialCountryCodes,
-                  cityKeys: initialCityKeys,
-                );
-              },
-              child: Text(
-                'Vazgeç',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: BeenHereColors.textSecondary,
-                ),
-              ),
-            ),
-            FilledButton(
-              key: const ValueKey<String>(
-                'route-settings-location-warning-confirm',
-              ),
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                vm.pruneSwipedPlacesForCurrentLocations(
-                  previousCountryCodes: initialCountryCodes,
-                  previousCityKeys: initialCityKeys,
-                );
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: dangerBg,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Devam Et',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _showManualPlaceSearchSheet(BuildContext context) {
-    HapticFeedback.selectionClick();
-    String searchQuery = '';
-    if (deckViewModel.isSwipeDeckRemoteEnabled) {
-      unawaited(deckViewModel.searchDeckPlacesRemote(''));
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: BeenHereColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return ListenableBuilder(
-              listenable: deckViewModel,
-              builder: (_, _) {
-                final vm = deckViewModel;
-                final results = vm.searchCatalogPlaces(searchQuery);
-                final selectedIds =
-                    vm.selectedDeckPlaces.map((p) => p.id).toSet();
-
-                return SafeArea(
-                  key: const ValueKey<String>('swipe-deck-manual-search-sheet'),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(ctx).height * 0.80,
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        18,
-                        16,
-                        18,
-                        MediaQuery.viewInsetsOf(ctx).bottom + 16,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Elle Mekan Arama',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: BeenHereColors.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                onPressed: () =>
-                                    Navigator.of(sheetContext).pop(),
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  color: BeenHereColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            key: const ValueKey<String>(
-                              'manual-place-search-input',
-                            ),
-                            onChanged: (val) {
-                              setModalState(() => searchQuery = val);
-                              if (vm.isSwipeDeckRemoteEnabled) {
-                                unawaited(vm.searchDeckPlacesRemote(val));
-                              }
-                            },
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: BeenHereColors.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: 'Mekan, şehir veya ülke ara...',
-                              hintStyle: TextStyle(
-                                fontSize: 13,
-                                color: BeenHereColors.textSecondary,
-                              ),
-                              prefixIcon: Icon(
-                                Icons.search_rounded,
-                                color: BeenHereColors.textSecondary,
-                              ),
-                              filled: true,
-                              fillColor: BeenHereColors.background,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                borderSide: BorderSide(
-                                  color: BeenHereColors.borderSubtle,
-                                ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                borderSide: BorderSide(
-                                  color: BeenHereColors.borderSubtle,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Flexible(
-                            child: _buildManualSearchBody(
-                              vm: vm,
-                              searchQuery: searchQuery,
-                              results: results,
-                              selectedIds: selectedIds,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
-  /// Elle Mekan Arama çekmecesinin gövdesi: DB sonuçları, DB'de sonuç yoksa
-  /// "arama motorlarında aramak ister misiniz?" sorusu ve onaylı Google araması.
-  Widget _buildManualSearchBody({
-    required RouteBuilderViewModel vm,
-    required String searchQuery,
-    required List<SwipeDeckPlaceItem> results,
-    required Set<String> selectedIds,
-  }) {
-    final remote = vm.isSwipeDeckRemoteEnabled;
-    if (remote && vm.isSearchingRemoteDeckPlaces && results.isEmpty) {
-      return const Padding(
-        key: ValueKey<String>('manual-search-loading-indicator'),
-        padding: EdgeInsets.symmetric(vertical: 28),
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2.6)),
-      );
-    }
-    if (remote &&
-        vm.remoteManualSearchErrorMessage != null &&
-        results.isEmpty) {
-      return _buildManualSearchMessage(
-        message: vm.remoteManualSearchErrorMessage!,
-        actionLabel: 'Tekrar Dene',
-        onAction: () => unawaited(vm.searchDeckPlacesRemote(searchQuery)),
-      );
-    }
-    if (results.isNotEmpty) {
-      return _buildManualSearchResultsList(
-        vm: vm,
-        places: results,
-        selectedIds: selectedIds,
-      );
-    }
-
-    final trimmedQuery = searchQuery.trim();
-    final googleStatus = vm.manualGoogleSearchStatus;
-    final isGoogleStateForQuery = vm.manualGoogleSearchQuery == trimmedQuery;
-
-    if (remote && isGoogleStateForQuery) {
-      switch (googleStatus) {
-        case ManualGoogleSearchStatus.searching:
-          return Padding(
-            key: const ValueKey<String>('manual-google-search-loading'),
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: CircularProgressIndicator(strokeWidth: 2.6),
-                ),
-                const SizedBox(height: 14),
-                _buildSearchedLocationsLine(vm),
-              ],
-            ),
-          );
-        case ManualGoogleSearchStatus.error:
-          return _buildManualSearchMessage(
-            message: vm.manualGoogleSearchErrorMessage ??
-                'Arama motorunda arama yapılırken bir hata oluştu.',
-            actionLabel: 'Tekrar Dene',
-            onAction: () =>
-                unawaited(vm.searchDeckPlacesOnGoogle(trimmedQuery)),
-          );
-        case ManualGoogleSearchStatus.done:
-          final googleResults = vm.manualGoogleSearchResults;
-          if (googleResults.isEmpty) {
-            return Column(
-              key: const ValueKey<String>('manual-google-search-empty'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildManualSearchMessage(
-                  message: 'Seçili konumlarda bu mekanı bulamadık.',
-                ),
-                _buildSearchedLocationsLine(vm),
-              ],
-            );
-          }
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _buildSearchedLocationsLine(
-                  vm,
-                  textAlign: TextAlign.start,
-                ),
-              ),
-              Flexible(
-                child: _buildManualSearchResultsList(
-                  vm: vm,
-                  places: googleResults,
-                  selectedIds: selectedIds,
-                ),
-              ),
-            ],
-          );
-        case ManualGoogleSearchStatus.idle:
-          break;
-      }
-    }
-
-    if (vm.shouldOfferManualGoogleSearch(searchQuery)) {
-      return Container(
-        key: const ValueKey<String>('manual-google-search-prompt'),
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: BeenHereColors.background,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: BeenHereColors.borderSubtle),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PhosphorIcon(
-              PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.duotone),
-              size: 28,
-              color: BeenHereColors.textSecondary,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Arattığınız mekanı bulamadık, bu mekanı arama motorlarında aramak ister misiniz?',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                height: 1.35,
-                color: BeenHereColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton(
-              key: const ValueKey<String>('manual-google-search-button'),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                unawaited(vm.searchDeckPlacesOnGoogle(trimmedQuery));
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: BeenHereColors.primaryCompass,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 28,
-                  vertical: 10,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Ara',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return _buildManualSearchMessage(message: 'Eşleşen mekan bulunamadı.');
-  }
-
-  /// "Aranan konumlar: Almanya, Paris" satırı.
-  Widget _buildSearchedLocationsLine(
-    RouteBuilderViewModel vm, {
-    TextAlign textAlign = TextAlign.center,
-  }) {
-    final label = vm.manualGoogleSearchLocationsLabel;
-    if (label.isEmpty) return const SizedBox.shrink();
-    return Text.rich(
-      key: const ValueKey<String>('manual-google-search-locations'),
-      TextSpan(
-        children: [
-          TextSpan(
-            text: 'Aranan konumlar: ',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              color: BeenHereColors.textPrimary,
-            ),
-          ),
-          TextSpan(text: label),
-        ],
-      ),
-      textAlign: textAlign,
-      style: TextStyle(fontSize: 12.5, color: BeenHereColors.textSecondary),
-    );
-  }
-
-  Widget _buildManualSearchMessage({
-    required String message,
-    String? actionLabel,
-    VoidCallback? onAction,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: BeenHereColors.textSecondary,
-            ),
-          ),
-          if (actionLabel != null && onAction != null) ...[
-            const SizedBox(height: 10),
-            FilledButton.tonal(onPressed: onAction, child: Text(actionLabel)),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildManualSearchResultsList({
-    required RouteBuilderViewModel vm,
-    required List<SwipeDeckPlaceItem> places,
-    required Set<String> selectedIds,
-  }) {
-    return ListView.separated(
-      shrinkWrap: true,
-      itemCount: places.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (_, idx) {
-        final place = places[idx];
-        final isAdded = selectedIds.contains(place.id);
-
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: BeenHereColors.background,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isAdded
-                  ? BeenHereColors.verifiedEmerald
-                  : BeenHereColors.borderSubtle,
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      place.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: BeenHereColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: BeenHereColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                key: ValueKey<String>('manual-search-add-${place.id}'),
-                onPressed: isAdded
-                    ? null
-                    : () {
-                        HapticFeedback.selectionClick();
-                        vm.addPlaceToSelectedManually(place);
-                      },
-                style: FilledButton.styleFrom(
-                  backgroundColor: isAdded
-                      ? BeenHereColors.verifiedEmerald.withValues(alpha: 0.16)
-                      : BeenHereColors.primaryCompass,
-                  foregroundColor: isAdded
-                      ? BeenHereColors.verifiedEmerald
-                      : Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                ),
-                child: Text(
-                  isAdded ? 'Seçildi ✓' : '+ Ekle',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _showDismissedPlacesSheet(BuildContext context) {
-    HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: BeenHereColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        return ListenableBuilder(
-          listenable: deckViewModel,
-          builder: (ctx, _) {
-            final vm = deckViewModel;
-            final dismissed = vm.dismissedDeckPlaces;
-
-            return SafeArea(
-              key: const ValueKey<String>('swipe-deck-dismissed-sheet'),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Seçilmemiş Mekanlar (Sola Kaydırılmış) (${dismissed.length})',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: BeenHereColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.of(sheetContext).pop(),
-                          icon: Icon(
-                            Icons.close_rounded,
-                            color: BeenHereColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (dismissed.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 20),
-                        child: Text(
-                          'Henüz sola kaydırılmış mekan bulunmuyor.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: BeenHereColors.textSecondary,
-                          ),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: dismissed.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (_, idx) {
-                            final place = dismissed[idx];
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: BeenHereColors.background,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: BeenHereColors.borderSubtle,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          place.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w800,
-                                            color: BeenHereColors.textPrimary,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: BeenHereColors.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  TextButton(
-                                    key: ValueKey<String>(
-                                      'dismissed-to-selected-${place.id}',
-                                    ),
-                                    onPressed: () {
-                                      HapticFeedback.selectionClick();
-                                      vm.moveDismissedPlaceToSelected(place);
-                                    },
-                                    child: const Text('Seçili Listeye Al'),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  void _showSelectedPlacesSheet(BuildContext context) {
-    HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: BeenHereColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        return ListenableBuilder(
-          listenable: deckViewModel,
-          builder: (ctx, _) {
-            final vm = deckViewModel;
-            final selected = vm.selectedDeckPlaces;
-
-            return SafeArea(
-              key: const ValueKey<String>('swipe-deck-selected-sheet'),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Seçili Mekanlar (Sağa Kaydırılanlar) (${selected.length})',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: BeenHereColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.of(sheetContext).pop(),
-                          icon: Icon(
-                            Icons.close_rounded,
-                            color: BeenHereColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (selected.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 20),
-                        child: Text(
-                          'Henüz sağa kaydırılan veya seçilen mekan bulunmuyor.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: BeenHereColors.textSecondary,
-                          ),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: selected.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (_, idx) {
-                            final place = selected[idx];
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: BeenHereColors.background,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: BeenHereColors.verifiedEmerald
-                                      .withValues(alpha: 0.55),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 24,
-                                    height: 24,
-                                    decoration: BoxDecoration(
-                                      color: BeenHereColors.verifiedEmerald
-                                          .withValues(alpha: 0.18),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      '${idx + 1}',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: BeenHereColors.verifiedEmerald,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          place.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w800,
-                                            color: BeenHereColors.textPrimary,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: BeenHereColors.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    key: ValueKey<String>(
-                                      'selected-remove-${place.id}',
-                                    ),
-                                    onPressed: () {
-                                      HapticFeedback.lightImpact();
-                                      vm.removeSelectedDeckPlace(place);
-                                    },
-                                    icon: Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 19,
-                                      color: BeenHereColors.primaryCompass,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 }

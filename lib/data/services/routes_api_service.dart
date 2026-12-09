@@ -22,7 +22,6 @@ class RoutesApiService {
     Iterable<RouteDeckSourceMode>? sourceModes,
     Iterable<String>? travelerIds,
     String? query,
-    String? uiCategory,
     String sort = 'RANDOM',
     String lang = 'tr',
     int limit = 40,
@@ -57,8 +56,6 @@ class RoutesApiService {
       if (cleanedTravelers.isNotEmpty)
         'traveler_ids': cleanedTravelers.join(','),
       if (trimmedQuery.isNotEmpty) 'q': trimmedQuery,
-      if (uiCategory != null && uiCategory.trim().isNotEmpty)
-        'ui_category': uiCategory.trim().toUpperCase(),
       'limit': limit.clamp(1, 50),
     };
 

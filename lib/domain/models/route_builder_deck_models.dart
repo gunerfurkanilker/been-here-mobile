@@ -32,19 +32,6 @@ enum RouteDeckSourceMode {
   }
 }
 
-/// Keşif destesi kategori hapları. Backend `GET /routes/discovery-deck`
-/// `ui_category` filtresiyle birebir eşleşir; konaklama desteye hiç girmediği
-/// için listede yer almaz.
-enum DeckPlaceCategory {
-  destination('DESTINATION', 'Gezilecek Yerler'),
-  food('FOOD', 'Yeme & İçme'),
-  activity('ACTIVITY', 'Aktivite');
-
-  const DeckPlaceCategory(this.apiValue, this.label);
-  final String apiValue;
-  final String label;
-}
-
 /// Mekan kaydırma destesi gezgin filtresi kapsamı (Varsayılan: Yerel Gezginler)
 enum DeckTravelerScope {
   local('LOCAL'),
