@@ -2883,283 +2883,91 @@ void main() {
     );
 
     test(
-      'GenieEffectGeometry: p=0 tam dikdörtgen, p=0.45 S-eğrisi hunisi, p=1.0 sağ/sol orta 42x42 mini deste emilimi ve tam ayna simetrisi',
+      'DoorSwingGeometry: p=0 kimlik, sağa kaydırmada menteşe sağ kenarda, sola kaydırmada sol kenarda, bükülme yok',
       () {
         const Size stageSize = Size(400.0, 800.0);
         const double w = 400.0;
         const double h = 800.0;
-        const double dockInset = GenieEffectGeometry.dockEdgeInset; // 14.0
-        const double dockSize = GenieEffectGeometry.dockSize; // 42.0
-        const double dockTop = h / 2 - dockSize / 2; // 379.0
-        const double dockBottom = h / 2 + dockSize / 2; // 421.0
 
-        // 1. p = 0.0 iken sağ/sol fark etmeksizin tam ekran dikdörtgen (0..W, 0..H)
-        for (final int dir in <int>[1, -1]) {
-          for (final double u in <double>[0.0, 0.25, 0.5, 0.75, 1.0]) {
-            final GenieColumnBounds col = GenieEffectGeometry.computeColumnBounds(
+        Offset project(Matrix4 m, Offset o) =>
+            MatrixUtils.transformPoint(m, o);
+
+        for (final int dir in <int>[-1, 0, 1]) {
+          expect(
+            DoorSwingGeometry.buildTransformMatrix(
               size: stageSize,
               progress: 0.0,
               direction: dir,
-              u: u,
-            );
-            expect(col.x, closeTo(w * u, 0.001));
-            expect(col.yTop, closeTo(0.0, 0.001));
-            expect(col.yBottom, closeTo(h, 0.001));
-            expect(col.height, closeTo(h, 0.001));
-          }
-        }
-
-        // 2. p = 0.45 sağa çekimde:
-        //    - Ön kenar (sağ, u=1.0) sağ orta 42px yüksekliğe daralır
-        //    - Arka kenar (sol, u=0.0) belirgin biçimde daha uzundur (gerçek macOS Genie hunisi)
-        //    - Orta sütun (u=0.5) S-eğrisi geçişi üzerinde ara yüksekliktedir
-        final GenieColumnBounds rightLeadMid =
-            GenieEffectGeometry.computeColumnBounds(
-          size: stageSize,
-          progress: 0.45,
-          direction: 1,
-          u: 1.0,
-        );
-        final GenieColumnBounds rightCenterMid =
-            GenieEffectGeometry.computeColumnBounds(
-          size: stageSize,
-          progress: 0.45,
-          direction: 1,
-          u: 0.5,
-        );
-        final GenieColumnBounds rightTrailMid =
-            GenieEffectGeometry.computeColumnBounds(
-          size: stageSize,
-          progress: 0.45,
-          direction: 1,
-          u: 0.0,
-        );
-        expect(rightLeadMid.x, closeTo(w - dockInset, 0.01));
-        expect(rightLeadMid.yTop, closeTo(dockTop, 0.01));
-        expect(rightLeadMid.yBottom, closeTo(dockBottom, 0.01));
-        expect(rightLeadMid.height, closeTo(dockSize, 0.01));
-        expect(rightTrailMid.height, greaterThan(500.0));
-        expect(rightCenterMid.height, greaterThan(rightLeadMid.height));
-        expect(rightCenterMid.height, lessThan(rightTrailMid.height));
-
-        // 3. p = 1.0 sağa çekimde tüm kart sağ ortadaki 42x42 seçilmiş deste hedefine toplanır
-        for (final double u in <double>[0.0, 0.25, 0.5, 0.75, 1.0]) {
-          final GenieColumnBounds col = GenieEffectGeometry.computeColumnBounds(
-            size: stageSize,
-            progress: 1.0,
-            direction: 1,
-            u: u,
-          );
-          expect(
-            col.x,
-            closeTo((w - dockInset - dockSize) + dockSize * u, 0.01),
-          );
-          expect(col.x, greaterThanOrEqualTo(w - 56.0 - 0.01));
-          expect(col.x, lessThanOrEqualTo(w - 14.0 + 0.01));
-          expect(col.yTop, closeTo(dockTop, 0.01));
-          expect(col.yBottom, closeTo(dockBottom, 0.01));
-        }
-
-        final Rect rightEndBounds = GenieEffectGeometry.buildContourPath(
-          size: stageSize,
-          progress: 1.0,
-          direction: 1,
-        ).getBounds();
-        expect(rightEndBounds.left, closeTo(w - 56.0, 0.05));
-        expect(rightEndBounds.right, closeTo(w - 14.0, 0.05));
-        expect(rightEndBounds.top, closeTo(dockTop, 0.05));
-        expect(rightEndBounds.bottom, closeTo(dockBottom, 0.05));
-
-        // 4. Sola çekimde (direction = -1) birebir ayna simetrisi ile sol orta 42x42 hedefine toplanır
-        for (final double u in <double>[0.0, 0.25, 0.5, 0.75, 1.0]) {
-          final GenieColumnBounds rightSample =
-              GenieEffectGeometry.computeColumnBounds(
-            size: stageSize,
-            progress: 0.45,
-            direction: 1,
-            u: u,
-          );
-          final GenieColumnBounds mirroredLeftSample =
-              GenieEffectGeometry.computeColumnBounds(
-            size: stageSize,
-            progress: 0.45,
-            direction: -1,
-            u: 1.0 - u,
-          );
-          expect(mirroredLeftSample.x, closeTo(w - rightSample.x, 0.01));
-          expect(mirroredLeftSample.yTop, closeTo(rightSample.yTop, 0.01));
-          expect(
-            mirroredLeftSample.yBottom,
-            closeTo(rightSample.yBottom, 0.01),
+            ),
+            Matrix4.identity(),
           );
         }
-
-        for (final double u in <double>[0.0, 0.25, 0.5, 0.75, 1.0]) {
-          final GenieColumnBounds col = GenieEffectGeometry.computeColumnBounds(
-            size: stageSize,
-            progress: 1.0,
-            direction: -1,
-            u: u,
-          );
-          expect(col.x, closeTo(dockInset + dockSize * u, 0.01));
-          expect(col.x, greaterThanOrEqualTo(14.0 - 0.01));
-          expect(col.x, lessThanOrEqualTo(56.0 + 0.01));
-          expect(col.yTop, closeTo(dockTop, 0.01));
-          expect(col.yBottom, closeTo(dockBottom, 0.01));
-        }
-
-        final Rect leftEndBounds = GenieEffectGeometry.buildContourPath(
-          size: stageSize,
-          progress: 1.0,
-          direction: -1,
-        ).getBounds();
-        expect(leftEndBounds.left, closeTo(14.0, 0.05));
-        expect(leftEndBounds.right, closeTo(56.0, 0.05));
-        expect(leftEndBounds.top, closeTo(dockTop, 0.05));
-        expect(leftEndBounds.bottom, closeTo(dockBottom, 0.05));
-
-        // 5. GPU buildTransformMatrix:
-        //    - p = 0 iken Matrix4.identity()
-        //    - p = 0.45 iken 3D perspektif (entry(3,2) != 0) + hedef yönüne kayma
-        //    - p = 1.0 iken tam sağ orta [W-56, W-14] veya sol orta [14, 56] 42x42 kutusu
         expect(
-          GenieEffectGeometry.buildTransformMatrix(
+          DoorSwingGeometry.buildTransformMatrix(
             size: stageSize,
-            progress: 0.0,
-            direction: 1,
+            progress: 0.5,
+            direction: 0,
           ),
           Matrix4.identity(),
         );
 
-        final Matrix4 rightMidMatrix = GenieEffectGeometry.buildTransformMatrix(
+        // Sağa: menteşe (sağ kenar) sabit kalır, sol kenar sağa doğru savrulur
+        final Matrix4 right = DoorSwingGeometry.buildTransformMatrix(
           size: stageSize,
-          progress: 0.45,
+          progress: 0.5,
           direction: 1,
         );
-        expect(rightMidMatrix, isNot(Matrix4.identity()));
-        expect(rightMidMatrix.entry(3, 2).abs(), greaterThan(0.0));
+        final Offset rightHingeTop = project(right, const Offset(w, 0.0));
+        final Offset rightHingeBottom = project(right, const Offset(w, h));
+        expect(rightHingeTop.dx, closeTo(w, 0.001));
+        expect(rightHingeTop.dy, closeTo(0.0, 0.001));
+        expect(rightHingeBottom.dy, closeTo(h, 0.001));
+        final Offset rightFreeTop = project(right, const Offset(0.0, 0.0));
+        final Offset rightFreeMid = project(right, const Offset(0.0, h * 0.5));
+        expect(rightFreeTop.dx, greaterThan(0.0));
+        expect(rightFreeTop.dx, lessThan(w));
+        // Serbest kenar uzaklaşır (perspektifte kısalır) ve düz kalır
+        expect(rightFreeTop.dy, greaterThan(0.0));
+        expect(rightFreeMid.dy, closeTo(h * 0.5, 0.001));
+        final Offset rightQuarter = project(right, const Offset(w * 0.5, 0.0));
+        expect(rightQuarter.dx, greaterThan(rightFreeTop.dx));
+        expect(rightQuarter.dx, lessThan(w));
 
-        final Matrix4 rightEndMatrix = GenieEffectGeometry.buildTransformMatrix(
+        // Daha fazla ilerleme -> kapı daha çok açılır
+        final Matrix4 rightMore = DoorSwingGeometry.buildTransformMatrix(
           size: stageSize,
-          progress: 1.0,
+          progress: 0.8,
           direction: 1,
         );
-        final Rect rightTransformedRect = MatrixUtils.transformRect(
-          rightEndMatrix,
-          Offset.zero & stageSize,
+        expect(
+          project(rightMore, const Offset(0.0, 0.0)).dx,
+          greaterThan(rightFreeTop.dx),
         );
-        expect(rightTransformedRect.left, closeTo(w - 56.0, 0.1));
-        expect(rightTransformedRect.right, closeTo(w - 14.0, 0.1));
-        expect(rightTransformedRect.top, closeTo(dockTop, 0.1));
-        expect(rightTransformedRect.bottom, closeTo(dockBottom, 0.1));
 
-        final Matrix4 leftEndMatrix = GenieEffectGeometry.buildTransformMatrix(
+        // Sola: tam ayna simetrisi, menteşe sol kenarda
+        final Matrix4 left = DoorSwingGeometry.buildTransformMatrix(
           size: stageSize,
-          progress: 1.0,
+          progress: 0.5,
           direction: -1,
         );
-        final Rect leftTransformedRect = MatrixUtils.transformRect(
-          leftEndMatrix,
-          Offset.zero & stageSize,
-        );
-        expect(leftTransformedRect.left, closeTo(14.0, 0.1));
-        expect(leftTransformedRect.right, closeTo(56.0, 0.1));
-        expect(leftTransformedRect.top, closeTo(dockTop, 0.1));
-        expect(leftTransformedRect.bottom, closeTo(dockBottom, 0.1));
+        expect(project(left, const Offset(0.0, 0.0)).dx, closeTo(0.0, 0.001));
+        final Offset leftFreeTop = project(left, const Offset(w, 0.0));
+        expect(leftFreeTop.dx, closeTo(w - rightFreeTop.dx, 0.001));
+        expect(leftFreeTop.dy, closeTo(rightFreeTop.dy, 0.001));
 
-        // 6. Yatay damlacık (teardrop) formu:
-        //    - p = 0 iken tam dikdörtgen (tipHalfH == H/2)
-        //    - p >= 0.55 (0.55 ve 0.90) sağa çekimde:
-        //      * Sağ uç (x = W) tam ortada (y = H/2) sivri uç (tipHalfH == 0)
-        //      * (W, 0) ve (W, H) köşeleri dışarıda; sol taraf yuvarlak damlacık gövdesi
-        //    - p >= 0.55 sola çekimde:
-        //      * Tam ayna simetrisi ile sol uç (x = 0) tam ortada (y = H/2) sivri uç
-        //      * Sağ taraf yuvarlak damlacık gövdesi
         expect(
-          GenieEffectGeometry.computeDropletTipHalfHeight(stageSize, 0.0),
-          closeTo(h * 0.5, 0.001),
+          DoorSwingGeometry.swingAngle(progress: 1.0, direction: 1),
+          closeTo(DoorSwingGeometry.maxSwingAngle, 1e-9),
         );
         expect(
-          GenieEffectGeometry.computeDropletTipHalfHeight(stageSize, 0.55),
-          closeTo(0.0, 0.001),
+          DoorSwingGeometry.swingAngle(progress: 1.0, direction: -1),
+          closeTo(-DoorSwingGeometry.maxSwingAngle, 1e-9),
         );
-        expect(
-          GenieEffectGeometry.computeDropletTipHalfHeight(stageSize, 0.90),
-          closeTo(0.0, 0.001),
-        );
-
-        for (final double p in <double>[0.55, 0.90]) {
-          final Path rightDroplet = GenieEffectGeometry.buildSmoothGenieClipPath(
-            size: stageSize,
-            progress: p,
-            direction: 1,
-          );
-          final Rect rightDropletBounds = rightDroplet.getBounds();
-          expect(rightDropletBounds.right, closeTo(w, 0.1));
-          expect(rightDropletBounds.left, closeTo(0.0, 0.1));
-          // Sivri uç sağ ortada (W, H/2): 2px içeride dolu, üst/altında boş, köşeler dışarıda
-          expect(rightDroplet.contains(const Offset(w - 2.0, h * 0.5)), isTrue);
-          expect(
-            rightDroplet.contains(const Offset(w - 2.0, h * 0.5 - 30.0)),
-            isFalse,
-          );
-          expect(
-            rightDroplet.contains(const Offset(w - 2.0, h * 0.5 + 30.0)),
-            isFalse,
-          );
-          expect(rightDroplet.contains(const Offset(w, 0.0)), isFalse);
-          expect(rightDroplet.contains(const Offset(w, h)), isFalse);
-          // Sol taraf yuvarlak damlacık gövdesi (geniş karın, yuvarlatılmış sol köşeler)
-          expect(rightDroplet.contains(const Offset(2.0, h * 0.5)), isTrue);
-          expect(
-            rightDroplet.contains(const Offset(w * 0.36, h * 0.15)),
-            isTrue,
-          );
-          expect(
-            rightDroplet.contains(const Offset(w * 0.36, h * 0.85)),
-            isTrue,
-          );
-          expect(rightDroplet.contains(const Offset(2.0, 2.0)), isFalse);
-          expect(rightDroplet.contains(const Offset(2.0, h - 2.0)), isFalse);
-
-          final Path leftDroplet = GenieEffectGeometry.buildSmoothGenieClipPath(
-            size: stageSize,
-            progress: p,
-            direction: -1,
-          );
-          final Rect leftDropletBounds = leftDroplet.getBounds();
-          expect(leftDropletBounds.left, closeTo(0.0, 0.1));
-          expect(leftDropletBounds.right, closeTo(w, 0.1));
-          // Sivri uç sol ortada (0, H/2): 2px içeride dolu, üst/altında boş, köşeler dışarıda
-          expect(leftDroplet.contains(const Offset(2.0, h * 0.5)), isTrue);
-          expect(
-            leftDroplet.contains(const Offset(2.0, h * 0.5 - 30.0)),
-            isFalse,
-          );
-          expect(
-            leftDroplet.contains(const Offset(2.0, h * 0.5 + 30.0)),
-            isFalse,
-          );
-          expect(leftDroplet.contains(const Offset(0.0, 0.0)), isFalse);
-          expect(leftDroplet.contains(const Offset(0.0, h)), isFalse);
-          // Sağ taraf yuvarlak damlacık gövdesi
-          expect(leftDroplet.contains(const Offset(w - 2.0, h * 0.5)), isTrue);
-          expect(
-            leftDroplet.contains(const Offset(w * 0.64, h * 0.15)),
-            isTrue,
-          );
-          expect(
-            leftDroplet.contains(const Offset(w * 0.64, h * 0.85)),
-            isTrue,
-          );
-          expect(leftDroplet.contains(const Offset(w - 2.0, 2.0)), isFalse);
-          expect(leftDroplet.contains(const Offset(w - 2.0, h - 2.0)), isFalse);
-        }
       },
     );
 
     testWidgets(
-      'Swipe & Pick: 60fps saf GPU yatay damlacık (teardrop) formu, sürükleme sırasında alttan sıradaki mekan gözükmez (akış bitince 0 -> 1 opasiteyle gelir), yeşil/kırmızı parlama ve ikon yok, yan mini desteler gizlenmez ve büyür',
+      'Swipe & Pick: bükülmesiz, kaydırma yönüne kapı gibi açılma, sürükleme sırasında alttan sıradaki mekan gözükmez (akış bitince 0 -> 1 opasiteyle gelir), yeşil/kırmızı parlama ve ikon yok, yan mini desteler gizlenmez ve büyür',
       (WidgetTester tester) async {
         final viewModel = RouteBuilderViewModel();
         viewModel.toggleCountrySelection(findCountryByCode('GB'));
@@ -3184,10 +2992,10 @@ void main() {
           const ValueKey<String>('swipe-deck-stage-card'),
         );
         final genieTransformFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-genie-transform'),
+          const ValueKey<String>('swipe-deck-door-transform'),
         );
         final genieClipFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-genie-clip'),
+          const ValueKey<String>('swipe-deck-door-swing'),
         );
         final surfaceFinder = find.byKey(
           const ValueKey<String>('swipe-deck-card-surface'),
@@ -3218,7 +3026,7 @@ void main() {
         );
 
         // SnapshotWidget ve eski Tinder translate/rotate kullanılmaz;
-        // saf GPU Transform + ClipPath (GenieFunnelClipper) kullanılır
+        // bükülmesiz kapı açılma Transform'u (DoorSwingCard) kullanılır
         expect(find.byType(SnapshotWidget), findsNothing);
         expect(
           find.byKey(const ValueKey<String>('swipe-deck-genie-snapshot')),
@@ -3234,6 +3042,11 @@ void main() {
         );
         expect(genieTransformFinder, findsOneWidget);
         expect(genieClipFinder, findsOneWidget);
+        // Bükülme (damlacık kırpma) yok
+        expect(
+          tester.widget<Transform>(genieTransformFinder).child,
+          isNot(isA<ClipPath>()),
+        );
 
         // Seçilenler / Seçilmeyenler destelerinde gizleme AnimatedOpacity wrapper'ı bulunmaz;
         // hiç mekan yokken her iki tarafta yarı saydam 42x42 boş kart yuvası görünür (bordersız, sayısız)
@@ -3339,14 +3152,12 @@ void main() {
           closeTo(1.0, 0.001),
         );
 
-        // Dinlenme halinde GPU matris identity, ClipPath Clip.none ve progress == 0
+        // Dinlenme halinde GPU matris identity ve progress == 0
         expect(
           tester.widget<Transform>(genieTransformFinder).transform,
           Matrix4.identity(),
         );
-        final initialClip = tester.widget<ClipPath>(genieClipFinder);
-        expect(initialClip.clipBehavior, Clip.none);
-        final initialClipper = initialClip.clipper! as GenieFunnelClipper;
+        final initialClipper = tester.widget<DoorSwingCard>(genieClipFinder);
         expect(initialClipper.progress, closeTo(0.0, 0.001));
         expect(initialClipper.direction, 0);
 
@@ -3432,8 +3243,7 @@ void main() {
         await tester.pump();
 
         final clipperBeforeSnapBack =
-            tester.widget<ClipPath>(genieClipFinder).clipper!
-                as GenieFunnelClipper;
+            tester.widget<DoorSwingCard>(genieClipFinder);
         final double progressBeforeSnapBack = clipperBeforeSnapBack.progress;
         expect(progressBeforeSnapBack, greaterThan(0.05));
         expect(clipperBeforeSnapBack.direction, 1);
@@ -3442,15 +3252,13 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 90));
         final clipperMidSnapBack =
-            tester.widget<ClipPath>(genieClipFinder).clipper!
-                as GenieFunnelClipper;
+            tester.widget<DoorSwingCard>(genieClipFinder);
         expect(clipperMidSnapBack.progress, greaterThan(0.0));
         expect(clipperMidSnapBack.progress, lessThan(progressBeforeSnapBack));
 
         await tester.pumpAndSettle();
         final clipperAfterSnapBack =
-            tester.widget<ClipPath>(genieClipFinder).clipper!
-                as GenieFunnelClipper;
+            tester.widget<DoorSwingCard>(genieClipFinder);
         expect(clipperAfterSnapBack.progress, closeTo(0.0, 0.001));
         expect(clipperAfterSnapBack.direction, 0);
         expect(
@@ -3462,7 +3270,7 @@ void main() {
 
         // =====================================================================
         // 1. SAĞA ÇEKİM (60fps GPU DAMLACIK -> SAĞ ORTA SEÇİLMİŞ MEKAN DESTESİ):
-        //    - Transform + ClipPath (GenieFunnelClipper, sivri uç sağda) aktif
+        //    - Kapı açılma Transform'u (menteşe sağ kenarda) aktif
         //    - Yeşil tik / kırmızı X ikonları ÇIKMAZ (findsNothing)
         //    - Yeşil/kırmızı parlama / boxShadow YOK
         //    - Sürükleme ve akış sırasında alttan sıradaki mekan GÖZÜKMEZ (findsNothing)
@@ -3477,13 +3285,11 @@ void main() {
         await rightGesture.moveBy(const Offset(160, 0));
         await tester.pump();
 
-        // A) Saf GPU Damlacık Transform & ClipPath sağ yönde (+1) aktif;
+        // A) Kapı açılma Transform'u sağ yönde (+1) aktif;
         //    canlı sürüklemede zarif yarı-damlacık tavanında (0.26) kalır, aşırı büzüşmez
         final rightTransform = tester.widget<Transform>(genieTransformFinder);
         expect(rightTransform.transform, isNot(Matrix4.identity()));
-        final rightClip = tester.widget<ClipPath>(genieClipFinder);
-        expect(rightClip.clipBehavior, Clip.antiAlias);
-        final rightClipper = rightClip.clipper! as GenieFunnelClipper;
+        final rightClipper = tester.widget<DoorSwingCard>(genieClipFinder);
         expect(rightClipper.direction, 1);
         final double rightDragProgress = rightClipper.progress;
         expect(rightDragProgress, closeTo(0.26, 0.01));
@@ -3563,8 +3369,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 90));
         final midRightSwipeOutClipper =
-            tester.widget<ClipPath>(genieClipFinder).clipper!
-                as GenieFunnelClipper;
+            tester.widget<DoorSwingCard>(genieClipFinder);
         expect(midRightSwipeOutClipper.progress, greaterThan(rightDragProgress));
         expect(midRightSwipeOutClipper.progress, lessThan(1.0));
         expect(find.text('Tower Bridge'), findsNothing);
@@ -3600,7 +3405,7 @@ void main() {
 
         // =====================================================================
         // 2. SOLA ÇEKİM (60fps GPU DAMLACIK -> SOL ORTA SEÇİLMEMİŞ MEKAN DESTESİ):
-        //    - Transform + ClipPath (direction == -1, canlı tavan 0.26) aktif
+        //    - Kapı açılma Transform'u (direction == -1, canlı tavan 0.26) aktif
         //    - Sürükleme sırasında alttan sıradaki mekan GÖZÜKMEZ
         //    - Önceden seçilen Big Ben sağ orta mini kartı GİZLENMEZ (görünür kalır)
         //    - Sol orta Seçilmemiş destesi 1.24x büyür; sağ orta 1.0 kalır
@@ -3619,8 +3424,7 @@ void main() {
           isNot(Matrix4.identity()),
         );
         final leftClipper =
-            tester.widget<ClipPath>(genieClipFinder).clipper!
-                as GenieFunnelClipper;
+            tester.widget<DoorSwingCard>(genieClipFinder);
         expect(leftClipper.direction, -1);
         expect(leftClipper.progress, closeTo(0.26, 0.01));
 

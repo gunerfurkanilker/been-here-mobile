@@ -11,13 +11,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../domain/models/place_discovery_models.dart';
 import '../../../core/theme/been_here_theme.dart';
 import '../view_models/route_builder_view_model.dart';
-import 'genie_effect_painter.dart';
+import 'door_swing_card.dart';
 import 'place_detail_sheet_sections.dart';
 import 'route_day_planning_view.dart';
 import 'route_parameters_selectors.dart';
 import 'route_requirements_view.dart';
 
-export 'genie_effect_painter.dart';
+export 'door_swing_card.dart';
 
 /// 3 Aşamalı Rota Oluşturma Akışı (`Mekanlar` → `Planlama` → `Gereksinimler`):
 /// 1) Wireframe 1: 3'lü Rota Kurgulama Modu Seçim Ekranı (Özgün Rota, Gezgin Rotaları, Özel Turlar)
@@ -736,7 +736,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
 
   /// Sürükleme ve Genie animasyonlarında `setState()` tetiklemeden 60fps
   /// GPU güncellemeleri yayınlayan hafif durum bildirici.
-  late final ValueNotifier<GenieDragSnapshot> _genieDragNotifier;
+  late final ValueNotifier<SwipeDragSnapshot> _genieDragNotifier;
 
   /// Dikey scroll / kaydırma (sonraya bırakma) ofsetini `setState()` olmadan
   /// 60fps yayınlayan hafif bildirici.
@@ -765,8 +765,8 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   void initState() {
     super.initState();
     _lastRenderedPlaceId = widget.viewModel.currentDeckPlace?.id;
-    _genieDragNotifier = ValueNotifier<GenieDragSnapshot>(
-      GenieDragSnapshot.idle,
+    _genieDragNotifier = ValueNotifier<SwipeDragSnapshot>(
+      SwipeDragSnapshot.idle,
     );
     _verticalDragOffsetNotifier = ValueNotifier<double>(0.0);
     _showLoopNoticeNotifier = ValueNotifier<bool>(false);
@@ -854,7 +854,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         _snapBackController.stop();
         _dragOffsetDx = 0.0;
         _animDirection = 0;
-        _genieDragNotifier.value = GenieDragSnapshot.idle;
+        _genieDragNotifier.value = SwipeDragSnapshot.idle;
       }
       if (_isAnimatingVerticalSnapBack) {
         _verticalSnapBackController.stop();
@@ -874,7 +874,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final double t = Curves.easeInCubic.transform(_swipeOutController.value);
     final double nextProgress =
         (_animStartProgress + (1.0 - _animStartProgress) * t).clamp(0.0, 1.0);
-    _genieDragNotifier.value = GenieDragSnapshot(
+    _genieDragNotifier.value = SwipeDragSnapshot(
       progress: nextProgress,
       direction: _animDirection,
       isAnimatingSwipeOut: true,
@@ -886,7 +886,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final int direction = _animDirection;
     _animDirection = 0;
     _dragOffsetDx = 0.0;
-    _genieDragNotifier.value = GenieDragSnapshot.idle;
+    _genieDragNotifier.value = SwipeDragSnapshot.idle;
 
     if (direction > 0) {
       widget.viewModel.swipeCurrentPlaceRight();
@@ -906,7 +906,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     _dragOffsetDx = _animDirection *
         (nextProgress / maxInteractiveGenieProgress) *
         maxInteractiveGenieDistance;
-    _genieDragNotifier.value = GenieDragSnapshot(
+    _genieDragNotifier.value = SwipeDragSnapshot(
       progress: nextProgress,
       direction: _animDirection,
       isAnimatingSnapBack: true,
@@ -917,7 +917,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     if (status != AnimationStatus.completed || !mounted) return;
     _animDirection = 0;
     _dragOffsetDx = 0.0;
-    _genieDragNotifier.value = GenieDragSnapshot.idle;
+    _genieDragNotifier.value = SwipeDragSnapshot.idle;
   }
 
   void _onVerticalSlideOutTick() {
@@ -986,7 +986,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   }
 
   void _startSwipeOutAnimation({required bool isRight}) {
-    final GenieDragSnapshot current = _genieDragNotifier.value;
+    final SwipeDragSnapshot current = _genieDragNotifier.value;
     if (current.isAnimatingSnapBack) {
       _snapBackController.stop();
     }
@@ -994,7 +994,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     _animStartProgress =
         current.direction == targetDirection ? current.progress : 0.0;
     _animDirection = targetDirection;
-    _genieDragNotifier.value = GenieDragSnapshot(
+    _genieDragNotifier.value = SwipeDragSnapshot(
       progress: _animStartProgress,
       direction: targetDirection,
       isAnimatingSwipeOut: true,
@@ -1003,16 +1003,16 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   }
 
   void _startSnapBackAnimation() {
-    final GenieDragSnapshot current = _genieDragNotifier.value;
+    final SwipeDragSnapshot current = _genieDragNotifier.value;
     if (current.progress <= 0.001) {
       _dragOffsetDx = 0.0;
       _animDirection = 0;
-      _genieDragNotifier.value = GenieDragSnapshot.idle;
+      _genieDragNotifier.value = SwipeDragSnapshot.idle;
       return;
     }
     _animStartProgress = current.progress;
     _animDirection = current.direction;
-    _genieDragNotifier.value = GenieDragSnapshot(
+    _genieDragNotifier.value = SwipeDragSnapshot(
       progress: current.progress,
       direction: current.direction,
       isAnimatingSnapBack: true,
@@ -1021,7 +1021,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   }
 
   void _handleHorizontalDragUpdate(DragUpdateDetails details) {
-    final GenieDragSnapshot current = _genieDragNotifier.value;
+    final SwipeDragSnapshot current = _genieDragNotifier.value;
     if (_isVerticalInteractionActive ||
         current.isAnimatingSwipeOut ||
         widget.viewModel.currentDeckPlace == null) {
@@ -1039,12 +1039,12 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       final double progress =
           (nextDx.abs() / maxInteractiveGenieDistance).clamp(0.0, 1.0) *
               maxInteractiveGenieProgress;
-      _genieDragNotifier.value = GenieDragSnapshot(
+      _genieDragNotifier.value = SwipeDragSnapshot(
         progress: progress,
         direction: direction,
       );
     } else {
-      _genieDragNotifier.value = GenieDragSnapshot.idle;
+      _genieDragNotifier.value = SwipeDragSnapshot.idle;
     }
   }
 
@@ -1167,7 +1167,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   }
 
   void _handleCardTap() {
-    final GenieDragSnapshot current = _genieDragNotifier.value;
+    final SwipeDragSnapshot current = _genieDragNotifier.value;
     if (current.isAnimatingSwipeOut ||
         current.isAnimatingSnapBack ||
         _isVerticalInteractionActive ||
@@ -1182,7 +1182,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     BuildContext context,
     SwipeDeckPlaceItem place,
   ) async {
-    final GenieDragSnapshot current = _genieDragNotifier.value;
+    final SwipeDragSnapshot current = _genieDragNotifier.value;
     if (current.isAnimatingSwipeOut ||
         current.isAnimatingSnapBack ||
         _isVerticalInteractionActive ||
@@ -2529,8 +2529,8 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         fit: StackFit.expand,
         children: [
           // ===================================================================
-          // KATMAN 1 (ORTA): SAF GPU 60FPS YATAY DAMLACIK (TEARDROP) & DİKEY
-          // SONRAYA BIRAKMA (SCROLL) AKTİF MEKAN KARTI
+          // KATMAN 1 (ORTA): KAYDIRMA YÖNÜNE KAPI GİBİ AÇILAN (BÜKÜLMESİZ) &
+          // DİKEY SONRAYA BIRAKMA (SCROLL) AKTİF MEKAN KARTI
           // Sıfır SnapshotWidget, sıfır blur, sıfır parlama, sıfır setState.
           // ===================================================================
           FadeTransition(
@@ -2557,12 +2557,12 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                       BoxConstraints constraints,
                     ) {
                       final Size stageSize = constraints.biggest;
-                      return ValueListenableBuilder<GenieDragSnapshot>(
+                      return ValueListenableBuilder<SwipeDragSnapshot>(
                         valueListenable: _genieDragNotifier,
                         child: primaryCardSurface,
                         builder: (
                           BuildContext context,
-                          GenieDragSnapshot drag,
+                          SwipeDragSnapshot drag,
                           Widget? child,
                         ) {
                           final double p = drag.progress;
@@ -2573,28 +2573,14 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
 
                           return Opacity(
                             opacity: exitOpacity,
-                            child: Transform(
+                            child: DoorSwingCard(
                               key: const ValueKey<String>(
-                                'swipe-deck-genie-transform',
+                                'swipe-deck-door-swing',
                               ),
-                              alignment: Alignment.topLeft,
-                              transform: GenieEffectGeometry.buildTransformMatrix(
-                                size: stageSize,
-                                progress: p,
-                                direction: dir,
-                              ),
-                              child: ClipPath(
-                                key: const ValueKey<String>(
-                                  'swipe-deck-genie-clip',
-                                ),
-                                clipBehavior:
-                                    drag.isSwiping ? Clip.antiAlias : Clip.none,
-                                clipper: GenieFunnelClipper(
-                                  progress: p,
-                                  direction: dir,
-                                ),
-                                child: child,
-                              ),
+                              size: stageSize,
+                              progress: p,
+                              direction: dir,
+                              child: child!,
                             ),
                           );
                         },
@@ -2643,9 +2629,9 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
             top: 20,
             left: 14,
             right: 14,
-            child: ValueListenableBuilder<GenieDragSnapshot>(
+            child: ValueListenableBuilder<SwipeDragSnapshot>(
               valueListenable: _genieDragNotifier,
-              builder: (BuildContext context, GenieDragSnapshot drag, _) {
+              builder: (BuildContext context, SwipeDragSnapshot drag, _) {
                 final bool isSwiping = drag.isSwiping;
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2692,7 +2678,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.only(left: 14),
-              child: ValueListenableBuilder<GenieDragSnapshot>(
+              child: ValueListenableBuilder<SwipeDragSnapshot>(
                 valueListenable: _genieDragNotifier,
                 child: _SideEdgeCounterButton(
                   buttonKey: const ValueKey<String>(
@@ -2705,7 +2691,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                 ),
                 builder: (
                   BuildContext context,
-                  GenieDragSnapshot drag,
+                  SwipeDragSnapshot drag,
                   Widget? child,
                 ) {
                   final double leftProgress = drag.direction < 0
@@ -2734,7 +2720,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
             alignment: Alignment.centerRight,
             child: Padding(
               padding: const EdgeInsets.only(right: 14),
-              child: ValueListenableBuilder<GenieDragSnapshot>(
+              child: ValueListenableBuilder<SwipeDragSnapshot>(
                 valueListenable: _genieDragNotifier,
                 child: _SideEdgeCounterButton(
                   buttonKey: const ValueKey<String>(
@@ -2747,7 +2733,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                 ),
                 builder: (
                   BuildContext context,
-                  GenieDragSnapshot drag,
+                  SwipeDragSnapshot drag,
                   Widget? child,
                 ) {
                   final double rightProgress = drag.direction > 0
@@ -2775,12 +2761,12 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           Positioned(
             left: 14,
             bottom: bottomContentOffset,
-            child: ValueListenableBuilder<GenieDragSnapshot>(
+            child: ValueListenableBuilder<SwipeDragSnapshot>(
               valueListenable: _genieDragNotifier,
               child: undoButtonChild,
               builder: (
                 BuildContext context,
-                GenieDragSnapshot drag,
+                SwipeDragSnapshot drag,
                 Widget? child,
               ) {
                 return IgnorePointer(
@@ -2802,12 +2788,12 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           Positioned(
             right: 14,
             bottom: bottomContentOffset,
-            child: ValueListenableBuilder<GenieDragSnapshot>(
+            child: ValueListenableBuilder<SwipeDragSnapshot>(
               valueListenable: _genieDragNotifier,
               child: previewButtonChild,
               builder: (
                 BuildContext context,
-                GenieDragSnapshot drag,
+                SwipeDragSnapshot drag,
                 Widget? child,
               ) {
                 return IgnorePointer(
