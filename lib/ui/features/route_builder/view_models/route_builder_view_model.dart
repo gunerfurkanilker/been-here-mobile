@@ -5548,6 +5548,45 @@ class RouteBuilderViewModel extends ChangeNotifier
     return 'Konum Seç';
   }
 
+  /// Deste kartı konum başlığı 1. satırı: seçili ülke adları
+  /// (`'Avusturya, Macaristan'`). Ülke seçilmediyse `null`.
+  String? get swipeDeckHeaderCountriesLabel {
+    if (_selectedCountryCodes.isEmpty) return null;
+    final nameByCode = <String, String>{};
+    for (final continent in activeContinentsCatalog) {
+      for (final sub in continent.subRegions) {
+        for (final country in sub.countries) {
+          nameByCode[country.code.toUpperCase()] = country.name;
+        }
+      }
+    }
+    final names = <String>[];
+    final seen = <String>{};
+    for (final code in _selectedCountryCodes) {
+      final upper = code.trim().toUpperCase();
+      if (upper.isEmpty || !seen.add(upper)) continue;
+      names.add(nameByCode[upper] ?? upper);
+    }
+    return names.isEmpty ? null : names.join(', ');
+  }
+
+  /// Deste kartı konum başlığı 2. satırı: seçili şehirler (`'Viyana, Budapeşte'`).
+  /// Şehir seçilmediyse `null`.
+  String? get swipeDeckHeaderSelectedCitiesLabel {
+    final cities = <String>[];
+    final seen = <String>{};
+    for (final key in _selectedCityKeys) {
+      final idx = key.indexOf(':');
+      if (idx >= 0 && idx + 1 < key.length) {
+        final cityName = key.substring(idx + 1).trim();
+        if (cityName.isNotEmpty && seen.add(_normalizeTr(cityName))) {
+          cities.add(cityName);
+        }
+      }
+    }
+    return cities.isEmpty ? null : cities.join(', ');
+  }
+
   /// Sol üst başlık 1. satır alias'ı (`swipeDeckHeaderCitiesLabel`).
   String get swipeDeckHeaderTitleLabel => swipeDeckHeaderCitiesLabel;
 
@@ -5654,6 +5693,20 @@ class RouteBuilderViewModel extends ChangeNotifier
   bool _hasLoadedRemoteSwipeDeck = false;
   bool get hasLoadedRemoteSwipeDeck => _hasLoadedRemoteSwipeDeck;
   int _swipeDeckLoadGeneration = 0;
+
+  /// Keşif destesi kartındaki kategori hapı (`null` = Tümü).
+  DeckPlaceCategory? _deckPlaceCategory;
+  DeckPlaceCategory? get deckPlaceCategory => _deckPlaceCategory;
+
+  /// Kategori hapı değişince deste backend'den `ui_category` ile yeniden yüklenir.
+  void setDeckPlaceCategory(DeckPlaceCategory? category) {
+    if (_deckPlaceCategory == category) return;
+    _deckPlaceCategory = category;
+    notifyListeners();
+    if (isSwipeDeckRemoteEnabled) {
+      unawaited(loadSwipeDeckPlaces());
+    }
+  }
 
   // --- Canlı DB Gezgin Filtresi Durumları ---
   List<DeckTravelerItem> _remoteLocalDeckTravelers = <DeckTravelerItem>[];
@@ -6426,6 +6479,7 @@ class RouteBuilderViewModel extends ChangeNotifier
         cities: effectiveSelectedCityNames,
         sourceModes: _activeDeckSourceModes,
         travelerIds: _resolveSelectedTravelerApiTokens(),
+        uiCategory: _deckPlaceCategory?.apiValue,
         sort: 'RANDOM',
         lang: lang,
         limit: 40,
@@ -7166,6 +7220,17 @@ class RouteBuilderViewModel extends ChangeNotifier
     _currentDeckIndex = 0;
     _didJustLoopUncategorized = false;
     _currentPhotoIndex = 0;
+    notifyListeners();
+  }
+
+  /// Mini kart seçki ekranında seçili bir mekanı "Seçilmeyenler"e taşır.
+  void moveSelectedPlaceToDismissed(SwipeDeckPlaceItem place) {
+    _selectedDeckPlaces.removeWhere((p) => p.id == place.id);
+    _swipeHistory.removeWhere((h) => h.place.id == place.id);
+    if (!_dismissedDeckPlaces.any((p) => p.id == place.id)) {
+      _dismissedDeckPlaces.add(place);
+    }
+    _syncDayPlanWithSelectedPlaces();
     notifyListeners();
   }
 

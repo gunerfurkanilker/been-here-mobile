@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:been_here_mobile/data/services/been_here_api_client.dart';
 import 'package:been_here_mobile/data/services/geography_api_service.dart';
 import 'package:been_here_mobile/data/services/media_api_service.dart';
@@ -2594,12 +2593,13 @@ void main() {
           find.byKey(const ValueKey<String>('swipe-deck-manual-search-button')),
           findsOneWidget,
         );
+        // Üstteki mini kart yığını ve kart üstündeki kategori hapları
         expect(
-          find.byKey(const ValueKey<String>('swipe-deck-dismissed-button')),
+          find.byKey(const ValueKey<String>('swipe-deck-mini-deck-button')),
           findsOneWidget,
         );
         expect(
-          find.byKey(const ValueKey<String>('swipe-deck-selected-button')),
+          find.byKey(const ValueKey<String>('swipe-deck-category-pills')),
           findsOneWidget,
         );
         expect(
@@ -2610,6 +2610,7 @@ void main() {
           find.byKey(const ValueKey<String>('swipe-deck-preview-button')),
           findsOneWidget,
         );
+        expect(find.text('0/20'), findsOneWidget);
 
         // İlk mekan: Big Ben / İngiltere, Londra (alt kategori satırı kaldırıldı)
         expect(find.text('Big Ben'), findsOneWidget);
@@ -2620,43 +2621,33 @@ void main() {
         );
         expect(find.text('Tarihi Yapı, Simge Yapı'), findsNothing);
 
-        // 5. Karta dokunma (Tap) -> ilgili mekanın fotoğrafları arasında geçiş
-        //    Fotoğraf metin etiketi (swipe-card-photo-indicator) artık yer almaz.
-        expect(
-          find.byKey(const ValueKey<String>('swipe-card-photo-indicator')),
-          findsNothing,
-        );
-        expect(find.textContaining('Fotoğraf 1/3'), findsNothing);
-        expect(viewModel.currentPhotoIndex, 0);
-        expect(
-          find.byKey(const ValueKey<String>('place-photo-gb-london-big-ben-0')),
-          findsOneWidget,
-        );
-
-        await tester.tap(
-          find.byKey(const ValueKey<String>('swipe-deck-stage-card')),
-        );
-        await tester.pumpAndSettle();
-        expect(viewModel.currentPhotoIndex, 1);
-        expect(
-          find.byKey(const ValueKey<String>('place-photo-gb-london-big-ben-1')),
-          findsOneWidget,
-        );
-
-        await tester.tap(
-          find.byKey(const ValueKey<String>('swipe-deck-stage-card')),
-        );
-        await tester.pumpAndSettle();
-        expect(viewModel.currentPhotoIndex, 2);
-        expect(
-          find.byKey(const ValueKey<String>('place-photo-gb-london-big-ben-2')),
-          findsOneWidget,
-        );
-
-        // 6. Sağa kaydırma eylemi (Swipe Right) -> Seçili mekanlar listesine ekleme
+        // 5. Yatay kaydırma kartı çevirir (arka yüz: mekan detayı); karar vermez
         await tester.drag(
           find.byKey(const ValueKey<String>('swipe-deck-stage-card')),
           const Offset(240, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-card-back-face')),
+          findsOneWidget,
+        );
+        expect(viewModel.selectedDeckPlaces, isEmpty);
+        expect(viewModel.dismissedDeckPlaces, isEmpty);
+
+        // Tekrar kaydırınca ön yüze döner
+        await tester.drag(
+          find.byKey(const ValueKey<String>('swipe-deck-stage-card')),
+          const Offset(-240, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-card-back-face')),
+          findsNothing,
+        );
+
+        // 6. Rotaya Ekle butonu -> Seçili mekanlar listesine ekleme
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-add-button')),
         );
         await tester.pumpAndSettle();
 
@@ -2665,33 +2656,25 @@ void main() {
         expect(
           find.byKey(
             const ValueKey<String>(
-              'swipe-side-mini-card-selected-gb-london-big-ben',
+              'swipe-deck-mini-thumb-gb-london-big-ben',
             ),
           ),
           findsOneWidget,
         );
+        expect(find.text('1/20'), findsOneWidget);
         // Sıradaki mekana geçilmiş olmalı (Tower Bridge)
         expect(find.text('Tower Bridge'), findsOneWidget);
 
-        // 7. Sola kaydırma eylemi (Swipe Left) -> Seçilmemiş mekanlar listesine ekleme
-        await tester.drag(
-          find.byKey(const ValueKey<String>('swipe-deck-stage-card')),
-          const Offset(-240, 0),
+        // 7. Pas Geç butonu -> Seçilmemiş mekanlar listesine ekleme
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-skip-button')),
         );
         await tester.pumpAndSettle();
 
         expect(viewModel.dismissedDeckPlaces.length, 1);
         expect(viewModel.dismissedDeckPlaces.first.name, 'Tower Bridge');
-        expect(
-          find.byKey(
-            const ValueKey<String>(
-              'swipe-side-mini-card-dismissed-gb-london-tower-bridge',
-            ),
-          ),
-          findsOneWidget,
-        );
 
-        // 8. Sol Alt "Önceki işlemi geri al" (Undo) butonu -> Sola kaydırılan Tower Bridge geri gelir
+        // 8. "Önceki işlemi geri al" (Undo) butonu -> Pas geçilen Tower Bridge geri gelir
         await tester.tap(
           find.byKey(const ValueKey<String>('swipe-deck-undo-button')),
         );
@@ -2699,7 +2682,7 @@ void main() {
         expect(viewModel.dismissedDeckPlaces, isEmpty);
         expect(find.text('Tower Bridge'), findsOneWidget);
 
-        // Tekrar Undo -> Sağa kaydırılan Big Ben geri gelir
+        // Tekrar Undo -> Eklenen Big Ben geri gelir
         await tester.tap(
           find.byKey(const ValueKey<String>('swipe-deck-undo-button')),
         );
@@ -2707,29 +2690,33 @@ void main() {
         expect(viewModel.selectedDeckPlaces, isEmpty);
         expect(find.text('Big Ben'), findsOneWidget);
 
-        // Big Ben'i tekrar sağa, Tower Bridge'i sola kaydıralım
-        await tester.drag(
-          find.byKey(const ValueKey<String>('swipe-deck-stage-card')),
-          const Offset(240, 0),
+        // Big Ben'i tekrar ekle, Tower Bridge'i pas geç
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-add-button')),
         );
         await tester.pumpAndSettle();
-        await tester.drag(
-          find.byKey(const ValueKey<String>('swipe-deck-stage-card')),
-          const Offset(-240, 0),
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-skip-button')),
         );
         await tester.pumpAndSettle();
         expect(viewModel.selectedDeckPlaces.length, 1);
         expect(viewModel.dismissedDeckPlaces.length, 1);
 
-        // 9. Sol Orta "Seçilmemiş Mekanlar" çekmecesini aç ve Tower Bridge'i Seçili Listeye al
+        // 9. Mini kart yığını -> seçki katmanı; Seçilmeyenler'den Tower Bridge'i ekle
         await tester.tap(
-          find.byKey(const ValueKey<String>('swipe-deck-dismissed-button')),
+          find.byKey(const ValueKey<String>('swipe-deck-mini-deck-button')),
         );
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey<String>('swipe-deck-dismissed-sheet')),
+          find.byKey(const ValueKey<String>('swipe-deck-batch-overlay')),
           findsOneWidget,
         );
+        expect(find.text('Seçilenler (1)'), findsOneWidget);
+        expect(find.text('Seçilmeyenler (1)'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-batch-tab-unadded')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(
             const ValueKey<String>(
@@ -2740,12 +2727,35 @@ void main() {
         await tester.pumpAndSettle();
         expect(viewModel.dismissedDeckPlaces, isEmpty);
         expect(viewModel.selectedDeckPlaces.length, 2);
-        Navigator.of(
-          tester.element(
-            find.byKey(const ValueKey<String>('swipe-deck-dismissed-sheet')),
-          ),
-        ).pop();
+        expect(find.text('Seçilenler (2)'), findsOneWidget);
+
+        // Seçilenler'den çıkarılan mekan Seçilmeyenler'e taşınır, geri alınabilir
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-batch-tab-selected')),
+        );
         await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            const ValueKey<String>('selected-remove-gb-london-tower-bridge'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(viewModel.selectedDeckPlaces.length, 1);
+        expect(viewModel.dismissedDeckPlaces.single.name, 'Tower Bridge');
+        viewModel.moveDismissedPlaceToSelected(
+          viewModel.dismissedDeckPlaces.single,
+        );
+        await tester.pumpAndSettle();
+        expect(viewModel.selectedDeckPlaces.length, 2);
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-batch-close')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-deck-batch-overlay')),
+          findsNothing,
+        );
 
         // 10. Sağ Üst "Elle Mekan Arama" çekmecesini aç, "Efes" ara ve seçili listeye ekle
         await tester.tap(
@@ -2967,7 +2977,7 @@ void main() {
     );
 
     testWidgets(
-      'Swipe & Pick: bükülmesiz, kaydırma yönüne kapı gibi açılma, sürükleme sırasında alttan sıradaki mekan gözükmez (akış bitince 0 -> 1 opasiteyle gelir), yeşil/kırmızı parlama ve ikon yok, yan mini desteler gizlenmez ve büyür',
+      'Swipe & Pick (Flip-to-Detail): yatay kaydırma ve isme dokunma kartı çevirir, arka yüzde dikey kaydırma kapalıdır, Pas Geç / Rotaya Ekle kapı animasyonuyla kartı atar',
       (WidgetTester tester) async {
         final viewModel = RouteBuilderViewModel();
         viewModel.toggleCountrySelection(findCountryByCode('GB'));
@@ -2985,587 +2995,109 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final stageViewFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-stage-view'),
-        );
         final cardFinder = find.byKey(
           const ValueKey<String>('swipe-deck-stage-card'),
         );
-        final genieTransformFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-door-transform'),
-        );
-        final genieClipFinder = find.byKey(
+        final doorFinder = find.byKey(
           const ValueKey<String>('swipe-deck-door-swing'),
         );
-        final surfaceFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-card-surface'),
-        );
-        final fadeFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-card-fade'),
-        );
-        final bottomMenuFrostFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-bottom-menu-frost'),
-        );
-        final filterOpacityFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-filter-controls-opacity'),
-        );
-        final searchOpacityFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-search-button-opacity'),
-        );
-        final undoOpacityFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-undo-button-opacity'),
-        );
-        final previewOpacityFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-preview-button-opacity'),
-        );
-        final selectedScaleFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-selected-button-scale'),
-        );
-        final dismissedScaleFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-dismissed-button-scale'),
+        final backFaceFinder = find.byKey(
+          const ValueKey<String>('swipe-card-back-face'),
         );
 
-        // SnapshotWidget ve eski Tinder translate/rotate kullanılmaz;
-        // bükülmesiz kapı açılma Transform'u (DoorSwingCard) kullanılır
-        expect(find.byType(SnapshotWidget), findsNothing);
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-genie-snapshot')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-card-rotation')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-card-translate')),
-          findsNothing,
-        );
-        expect(genieTransformFinder, findsOneWidget);
-        expect(genieClipFinder, findsOneWidget);
-        // Bükülme (damlacık kırpma) yok
-        expect(
-          tester.widget<Transform>(genieTransformFinder).child,
-          isNot(isA<ClipPath>()),
-        );
-
-        // Seçilenler / Seçilmeyenler destelerinde gizleme AnimatedOpacity wrapper'ı bulunmaz;
-        // hiç mekan yokken her iki tarafta yarı saydam 42x42 boş kart yuvası görünür (bordersız, sayısız)
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-selected-button-opacity')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(
-            const ValueKey<String>('swipe-deck-dismissed-button-opacity'),
-          ),
-          findsNothing,
-        );
-        final selectedEmptySlotFinder = find.byKey(
-          const ValueKey<String>('swipe-side-empty-slot-selected'),
-        );
-        final dismissedEmptySlotFinder = find.byKey(
-          const ValueKey<String>('swipe-side-empty-slot-dismissed'),
-        );
-        expect(selectedEmptySlotFinder, findsOneWidget);
-        expect(dismissedEmptySlotFinder, findsOneWidget);
-
-        for (final slotFinder in <Finder>[
-          selectedEmptySlotFinder,
-          dismissedEmptySlotFinder,
+        // Eski kenar desteleri, foto göstergesi ve önizleme özeti yok
+        for (final key in <String>[
+          'swipe-deck-selected-button',
+          'swipe-deck-dismissed-button',
+          'swipe-card-photo-indicator',
+          'swipe-card-place-short-summary-tap',
+          'swipe-deck-bottom-menu-frost',
         ]) {
-          final slotRect = tester.getRect(slotFinder);
-          expect(slotRect.width, closeTo(42.0, 0.1));
-          expect(slotRect.height, closeTo(42.0, 0.1));
-
-          // 1. Eşmerkezli 3.2px parlak metalik gümüş halka (CustomPaint + LinearGradient)
-          final customPaintFinder = find.descendant(
-            of: slotFinder,
-            matching: find.byType(CustomPaint),
-          );
-          expect(customPaintFinder, findsOneWidget);
-          final customPaint = tester.widget<CustomPaint>(customPaintFinder);
-          final bezelPainter =
-              customPaint.foregroundPainter! as ConcentricSilverBezelPainter;
-          expect(bezelPainter.outerRadius, closeTo(13.0, 0.001));
-          expect(bezelPainter.bezelThickness, closeTo(3.2, 0.001));
-          expect(bezelPainter.innerRadius, closeTo(9.8, 0.001));
-          expect(bezelPainter.silverGradient.colors.length, greaterThanOrEqualTo(4));
-
-          // 2. Her 4 kenarda eşit 3.2px boşluk (Padding) ve 9.8px iç yarıçap (ClipRRect)
-          final slotPadding = tester.widget<Padding>(
-            find.descendant(of: slotFinder, matching: find.byType(Padding)).first,
-          );
-          expect(slotPadding.padding, const EdgeInsets.all(3.2));
-
-          final slotClip = tester.widget<ClipRRect>(
-            find.descendant(of: slotFinder, matching: find.byType(ClipRRect)),
-          );
-          expect(slotClip.borderRadius, BorderRadius.circular(9.8));
-
-          // 3. Orta kısımda gerçek şeffaf Liquid Glass (BackdropFilter) ve sıfır ikon/yazı
-          expect(
-            find.descendant(
-              of: slotFinder,
-              matching: find.byType(BackdropFilter),
-            ),
-            findsOneWidget,
-          );
-          expect(
-            find.descendant(of: slotFinder, matching: find.byType(Icon)),
-            findsNothing,
-          );
-          expect(
-            find.descendant(of: slotFinder, matching: find.byType(Text)),
-            findsNothing,
-          );
+          expect(find.byKey(ValueKey<String>(key)), findsNothing, reason: key);
         }
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-selected-count')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-dismissed-count')),
-          findsNothing,
-        );
-        expect(selectedScaleFinder, findsOneWidget);
-        expect(dismissedScaleFinder, findsOneWidget);
-        expect(
-          tester.widget<Transform>(selectedScaleFinder).alignment,
-          Alignment.centerRight,
-        );
-        expect(
-          tester.widget<Transform>(dismissedScaleFinder).alignment,
-          Alignment.centerLeft,
-        );
-        expect(
-          tester
-              .widget<Transform>(selectedScaleFinder)
-              .transform
-              .getMaxScaleOnAxis(),
-          closeTo(1.0, 0.001),
-        );
-        expect(
-          tester
-              .widget<Transform>(dismissedScaleFinder)
-              .transform
-              .getMaxScaleOnAxis(),
-          closeTo(1.0, 0.001),
-        );
-
-        // Dinlenme halinde GPU matris identity ve progress == 0
-        expect(
-          tester.widget<Transform>(genieTransformFinder).transform,
-          Matrix4.identity(),
-        );
-        final initialClipper = tester.widget<DoorSwingCard>(genieClipFinder);
-        expect(initialClipper.progress, closeTo(0.0, 0.001));
-        expect(initialClipper.direction, 0);
-
-        // Kart yüzeyinde yeşil/kırmızı parlama, boxShadow veya renkli border yoktur
-        final surfaceDecoration =
-            tester.widget<Container>(surfaceFinder).decoration! as BoxDecoration;
-        expect(surfaceDecoration.boxShadow, isNull);
-        expect(surfaceDecoration.border, isNull);
-
-        // 0. Kart yanlardan boşluksuz tam genişlikte ve sadece alt menü şeridi buzlu
-        final stageRect = tester.getRect(stageViewFinder);
-        final cardRect = tester.getRect(cardFinder);
-        expect(cardRect.left, closeTo(0.0, 0.01));
-        expect(cardRect.right, closeTo(stageRect.right, 0.01));
-        expect(cardRect.bottom, closeTo(stageRect.bottom, 0.01));
-
-        expect(bottomMenuFrostFinder, findsOneWidget);
-        final frostRect = tester.getRect(bottomMenuFrostFinder);
-        expect(frostRect.bottom, closeTo(stageRect.bottom, 0.01));
-        final shaderMaskFinder = find.descendant(
-          of: bottomMenuFrostFinder,
-          matching: find.byType(ShaderMask),
-        );
-        expect(shaderMaskFinder, findsOneWidget);
-        expect(
-          tester.widget<ShaderMask>(shaderMaskFinder).blendMode,
-          BlendMode.dstIn,
-        );
-        expect(
-          find.descendant(
-            of: bottomMenuFrostFinder,
-            matching: find.byType(ImageFiltered),
-          ),
-          findsOneWidget,
-        );
-
-        // Mekan başlığı ve konumu alt menü alanının üstünde yer alır (alt kategori satırı kaldırıldı)
-        expect(
-          find.byKey(const ValueKey<String>('swipe-card-place-categories')),
-          findsNothing,
-        );
-        final locationRect = tester.getRect(
-          find.byKey(const ValueKey<String>('swipe-card-place-location')),
-        );
-        expect(
-          locationRect.bottom,
-          lessThanOrEqualTo(stageRect.bottom - 68.0),
-        );
-
-        // Başlangıçta ilk kart (Big Ben) 1.0 opasitede ve çevre butonları görünür (1.0)
+        expect(find.byType(SnapshotWidget), findsNothing);
+        expect(doorFinder, findsOneWidget);
+        expect(tester.widget<DoorSwingCard>(doorFinder).progress, 0.0);
         expect(find.text('Big Ben'), findsOneWidget);
-        expect(
-          tester.widget<FadeTransition>(fadeFinder).opacity.value,
-          closeTo(1.0, 0.001),
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(filterOpacityFinder).opacity,
-          1.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(searchOpacityFinder).opacity,
-          1.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(undoOpacityFinder).opacity,
-          1.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(previewOpacityFinder).opacity,
-          1.0,
-        );
 
-        // =====================================================================
-        // 0.5. EŞİK ALTI ÇEKİP BIRAKMA:
-        //      Kart ~200ms yumuşak geri dönüş animasyonuyla tam ekrana geri açılır.
-        // =====================================================================
-        final cancelGesture = await tester.startGesture(
-          tester.getCenter(cardFinder),
-        );
-        await cancelGesture.moveBy(const Offset(20, 0));
-        await tester.pump();
-        await cancelGesture.moveBy(const Offset(25, 0));
-        await tester.pump();
-
-        final clipperBeforeSnapBack =
-            tester.widget<DoorSwingCard>(genieClipFinder);
-        final double progressBeforeSnapBack = clipperBeforeSnapBack.progress;
-        expect(progressBeforeSnapBack, greaterThan(0.05));
-        expect(clipperBeforeSnapBack.direction, 1);
-
-        await cancelGesture.up();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 90));
-        final clipperMidSnapBack =
-            tester.widget<DoorSwingCard>(genieClipFinder);
-        expect(clipperMidSnapBack.progress, greaterThan(0.0));
-        expect(clipperMidSnapBack.progress, lessThan(progressBeforeSnapBack));
-
+        // 1. Eşik altı yatay kaydırma kartı çevirmez
+        await tester.drag(cardFinder, const Offset(30, 0));
         await tester.pumpAndSettle();
-        final clipperAfterSnapBack =
-            tester.widget<DoorSwingCard>(genieClipFinder);
-        expect(clipperAfterSnapBack.progress, closeTo(0.0, 0.001));
-        expect(clipperAfterSnapBack.direction, 0);
-        expect(
-          tester.widget<Transform>(genieTransformFinder).transform,
-          Matrix4.identity(),
+        expect(backFaceFinder, findsNothing);
+
+        // 2. İsme dokunma kartı çevirir; yarı yolda ön yüz kaybolur
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-flip-button')),
         );
-        expect(find.text('Big Ben'), findsOneWidget);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 280));
+        await tester.pumpAndSettle();
+        expect(backFaceFinder, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('swipe-card-flip-button')),
+          findsNothing,
+        );
         expect(viewModel.selectedDeckPlaces, isEmpty);
 
-        // =====================================================================
-        // 1. SAĞA ÇEKİM (60fps GPU DAMLACIK -> SAĞ ORTA SEÇİLMİŞ MEKAN DESTESİ):
-        //    - Kapı açılma Transform'u (menteşe sağ kenarda) aktif
-        //    - Yeşil tik / kırmızı X ikonları ÇIKMAZ (findsNothing)
-        //    - Yeşil/kırmızı parlama / boxShadow YOK
-        //    - Sürükleme ve akış sırasında alttan sıradaki mekan GÖZÜKMEZ (findsNothing)
-        //    - Sağ orta Seçilenler destesi gizlenmez ve > 1.15x büyür
-        //    - Kategori/Gezgin/Arama/Geri Al/Önizleme butonları gizlenir (opacity: 0.0)
-        // =====================================================================
-        final rightGesture = await tester.startGesture(
-          tester.getCenter(cardFinder),
+        // 3. Arka yüzde dikey kaydırma mekan değiştirmez
+        final int indexBefore = viewModel.currentDeckIndex;
+        await tester.drag(
+          find.byKey(const ValueKey<String>('swipe-card-back-scroll')),
+          const Offset(0, -200),
         );
-        await rightGesture.moveBy(const Offset(20, 0));
-        await tester.pump();
-        await rightGesture.moveBy(const Offset(160, 0));
-        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(viewModel.currentDeckIndex, indexBefore);
+        expect(backFaceFinder, findsOneWidget);
 
-        // A) Kapı açılma Transform'u sağ yönde (+1) aktif;
-        //    canlı sürüklemede zarif yarı-damlacık tavanında (0.26) kalır, aşırı büzüşmez
-        final rightTransform = tester.widget<Transform>(genieTransformFinder);
-        expect(rightTransform.transform, isNot(Matrix4.identity()));
-        final rightClipper = tester.widget<DoorSwingCard>(genieClipFinder);
-        expect(rightClipper.direction, 1);
-        final double rightDragProgress = rightClipper.progress;
-        expect(rightDragProgress, closeTo(0.26, 0.01));
+        // 4. "Ön Yüz" ile geri döner
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-flip-to-front')),
+        );
+        await tester.pumpAndSettle();
+        expect(backFaceFinder, findsNothing);
 
-        // Kart yüzeyinde hala yeşil/kırmızı glow veya border yok
-        final rightSurfaceDecoration =
-            tester.widget<Container>(surfaceFinder).decoration! as BoxDecoration;
-        expect(rightSurfaceDecoration.boxShadow, isNull);
-        expect(rightSurfaceDecoration.border, isNull);
+        // 5. Sola kaydırma da çevirir; arka yüzdeki Rotaya Ekle kartı sağa atar
+        await tester.drag(cardFinder, const Offset(-200, 0));
+        await tester.pumpAndSettle();
+        expect(backFaceFinder, findsOneWidget);
 
-        // B) Sürükleme sırasında alttan sıradaki mekan (Tower Bridge) HEMEN GÖZÜKMEZ
-        final nextCardFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-next-card'),
+        await tester.tap(
+          find.byKey(const ValueKey<String>('place-detail-add-to-route')),
         );
-        expect(nextCardFinder, findsNothing);
-        expect(
-          find.byKey(const ValueKey<String>('swipe-next-card-place-title')),
-          findsNothing,
-        );
-        expect(find.text('Tower Bridge'), findsNothing);
-
-        // C) Sağa/sola kaydırmada artık tik / X ikonları ÇIKMAZ
-        expect(
-          find.byKey(const ValueKey<String>('swipe-card-right-check-icon')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-card-left-x-icon')),
-          findsNothing,
-        );
-
-        // D) Sağ orta Seçilenler destesi GİZLENMEZ ve 1.24x büyür; sol orta 1.0 kalır
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-selected-button')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-dismissed-button')),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<Transform>(selectedScaleFinder)
-              .transform
-              .getMaxScaleOnAxis(),
-          closeTo(1.24, 0.01),
-        );
-        expect(
-          tester
-              .widget<Transform>(dismissedScaleFinder)
-              .transform
-              .getMaxScaleOnAxis(),
-          closeTo(1.0, 0.001),
-        );
-
-        // E) Diğer çevre butonları (Kategori/Gezgin, Elle Arama, Geri Al, Önizleme) gizlenir
-        expect(
-          tester.widget<AnimatedOpacity>(filterOpacityFinder).opacity,
-          0.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(searchOpacityFinder).opacity,
-          0.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(undoOpacityFinder).opacity,
-          0.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(previewOpacityFinder).opacity,
-          0.0,
-        );
-
-        // F) Parmağı bırak -> eşik tamamlandığı için 185ms seri tam animasyon (0.26 -> 1.0)
-        //    çalışır; akış sürerken sıradaki mekan HALA gözükmez, bitince 0 -> 1 opasiteyle gelir
-        await rightGesture.up();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 90));
-        final midRightSwipeOutClipper =
-            tester.widget<DoorSwingCard>(genieClipFinder);
-        expect(midRightSwipeOutClipper.progress, greaterThan(rightDragProgress));
-        expect(midRightSwipeOutClipper.progress, lessThan(1.0));
-        expect(find.text('Tower Bridge'), findsNothing);
+        final door = tester.widget<DoorSwingCard>(doorFinder);
+        expect(door.direction, 1);
+        expect(door.progress, greaterThan(0.0));
+        await tester.pumpAndSettle();
 
-        await tester.pump(const Duration(milliseconds: 110));
+        expect(viewModel.selectedDeckPlaces.single.name, 'Big Ben');
+        // Yeni mekan her zaman ön yüzden başlar
+        expect(backFaceFinder, findsNothing);
         expect(find.text('Tower Bridge'), findsOneWidget);
-        final opacityAtNewCardStart =
-            tester.widget<FadeTransition>(fadeFinder).opacity.value;
-        expect(opacityAtNewCardStart, lessThan(0.25));
+        expect(tester.widget<DoorSwingCard>(doorFinder).progress, 0.0);
 
-        await tester.pump(const Duration(milliseconds: 120));
-        final opacityMidFadeIn =
-            tester.widget<FadeTransition>(fadeFinder).opacity.value;
-        expect(opacityMidFadeIn, greaterThan(opacityAtNewCardStart));
-        expect(opacityMidFadeIn, lessThan(1.0));
-
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<FadeTransition>(fadeFinder).opacity.value,
-          closeTo(1.0, 0.001),
+        // 6. Ön yüzdeki X butonu kartı sola (-1) atar
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-skip-button')),
         );
-        expect(
-          tester.widget<Transform>(genieTransformFinder).transform,
-          Matrix4.identity(),
-        );
-        expect(
-          tester
-              .widget<Transform>(selectedScaleFinder)
-              .transform
-              .getMaxScaleOnAxis(),
-          closeTo(1.0, 0.001),
-        );
-
-        // =====================================================================
-        // 2. SOLA ÇEKİM (60fps GPU DAMLACIK -> SOL ORTA SEÇİLMEMİŞ MEKAN DESTESİ):
-        //    - Kapı açılma Transform'u (direction == -1, canlı tavan 0.26) aktif
-        //    - Sürükleme sırasında alttan sıradaki mekan GÖZÜKMEZ
-        //    - Önceden seçilen Big Ben sağ orta mini kartı GİZLENMEZ (görünür kalır)
-        //    - Sol orta Seçilmemiş destesi 1.24x büyür; sağ orta 1.0 kalır
-        // =====================================================================
-        final leftGesture = await tester.startGesture(
-          tester.getCenter(cardFinder),
-        );
-        await leftGesture.moveBy(const Offset(-20, 0));
         await tester.pump();
-        await leftGesture.moveBy(const Offset(-160, 0));
-        await tester.pump();
-
-        // A) Saf GPU Damlacık Transform & ClipPath sol yönde (-1) canlı tavan 0.26 ile aktif
-        expect(
-          tester.widget<Transform>(genieTransformFinder).transform,
-          isNot(Matrix4.identity()),
-        );
-        final leftClipper =
-            tester.widget<DoorSwingCard>(genieClipFinder);
-        expect(leftClipper.direction, -1);
-        expect(leftClipper.progress, closeTo(0.26, 0.01));
-
-        // B) Sürükleme sırasında alttan sıradaki mekan gözükmez
-        expect(nextCardFinder, findsNothing);
-
-        // C) Tik / X ikonları çıkmaz
-        expect(
-          find.byKey(const ValueKey<String>('swipe-card-left-x-icon')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-card-right-check-icon')),
-          findsNothing,
-        );
-
-        // D) Sağ ortadaki Big Ben mini kartı kaydırma sırasında GİZLENMEZ (görünür kalır);
-        //    sol orta Seçilmeyenler destesi 1.24x büyür, sağ orta 1.0 kalır
-        expect(
-          find.byKey(
-            const ValueKey<String>(
-              'swipe-side-mini-card-selected-gb-london-big-ben',
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<Transform>(dismissedScaleFinder)
-              .transform
-              .getMaxScaleOnAxis(),
-          closeTo(1.24, 0.01),
-        );
-        expect(
-          tester
-              .widget<Transform>(selectedScaleFinder)
-              .transform
-              .getMaxScaleOnAxis(),
-          closeTo(1.0, 0.001),
-        );
-
-        // E) Diğer çevre butonları gizlenir
-        expect(
-          tester.widget<AnimatedOpacity>(filterOpacityFinder).opacity,
-          0.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(searchOpacityFinder).opacity,
-          0.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(undoOpacityFinder).opacity,
-          0.0,
-        );
-        expect(
-          tester.widget<AnimatedOpacity>(previewOpacityFinder).opacity,
-          0.0,
-        );
-
-        // F) Parmağı bırak -> sola Genie emilimi tamamlanır ve sonraki kart 0 -> 1 opasiteyle gelir
-        await leftGesture.up();
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(tester.widget<DoorSwingCard>(doorFinder).direction, -1);
         await tester.pumpAndSettle();
-        expect(
-          tester.widget<FadeTransition>(fadeFinder).opacity.value,
-          closeTo(1.0, 0.001),
-        );
-        expect(
-          tester
-              .widget<Transform>(dismissedScaleFinder)
-              .transform
-              .getMaxScaleOnAxis(),
-          closeTo(1.0, 0.001),
-        );
-        expect(viewModel.selectedDeckPlaces.length, 1);
-        expect(viewModel.dismissedDeckPlaces.length, 1);
+        expect(viewModel.dismissedDeckPlaces.single.name, 'Tower Bridge');
 
-        // =====================================================================
-        // 3. SEÇİLENLER & GEÇİLENLER KENAR LİSTESİ:
-        //    Kart eklendikten sonra yarı saydam boş yuvalar yerini bordersız/sayısız
-        //    birbirinin üstüne binen maks. 5 küçük mekan resim kartına bırakır
-        // =====================================================================
-        expect(selectedEmptySlotFinder, findsNothing);
-        expect(dismissedEmptySlotFinder, findsNothing);
-        final selectedFirstCardFinder = find.byKey(
-          const ValueKey<String>(
-            'swipe-side-mini-card-selected-gb-london-big-ben',
-          ),
+        // 7. Kategori hapı seçimi VM'ye yansır
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-food')),
         );
-        final dismissedFirstCardFinder = find.byKey(
-          const ValueKey<String>(
-            'swipe-side-mini-card-dismissed-gb-london-tower-bridge',
-          ),
-        );
-        expect(selectedFirstCardFinder, findsOneWidget);
-        expect(dismissedFirstCardFinder, findsOneWidget);
-
-        // Her iki taraftaki küçük kartlarda border olmamalı ve sayı indikatörleri bulunmamalı
-        final selectedMiniDecoration = tester
-            .widget<Container>(selectedFirstCardFinder)
-            .decoration! as BoxDecoration;
-        final dismissedMiniDecoration = tester
-            .widget<Container>(dismissedFirstCardFinder)
-            .decoration! as BoxDecoration;
-        expect(selectedMiniDecoration.border, isNull);
-        expect(dismissedMiniDecoration.border, isNull);
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-selected-count')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('swipe-deck-dismissed-count')),
-          findsNothing,
-        );
-
-        // Toplam 6 seçili mekan olacak şekilde 5 mekan daha ekleyelim ->
-        // Sağ kenarda yukarıdan aşağıya maksimum 5 küçük resim kartı olmalı
-        for (int i = 0; i < 5; i++) {
-          viewModel.swipeCurrentPlaceRight();
-        }
         await tester.pumpAndSettle();
-
-        expect(viewModel.selectedDeckPlaces.length, 6);
-        final selectedMiniCardsFinder = find.byWidgetPredicate(
-          (widget) =>
-              widget.key is ValueKey<String> &&
-              (widget.key! as ValueKey<String>)
-                  .value
-                  .startsWith('swipe-side-mini-card-selected-'),
+        expect(viewModel.deckPlaceCategory, DeckPlaceCategory.food);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-all')),
         );
-        expect(selectedMiniCardsFinder, findsNWidgets(5));
-
-        // Küçük kartların yukarıdan aşağıya birbirinin üstüne binerek (overlapping) sıralandığını doğrula
-        final firstMiniRect = tester.getRect(selectedMiniCardsFinder.at(0));
-        final secondMiniRect = tester.getRect(selectedMiniCardsFinder.at(1));
-        expect(firstMiniRect.top, lessThan(secondMiniRect.top));
-        // İkinci kart, birinci kartın alt kenarından daha yukarıdan başlar (üst üste biner)
-        expect(secondMiniRect.top, lessThan(firstMiniRect.bottom));
-        expect(
-          secondMiniRect.top - firstMiniRect.top,
-          closeTo(22.0, 0.1),
-        );
+        await tester.pumpAndSettle();
+        expect(viewModel.deckPlaceCategory, isNull);
       },
     );
 
@@ -7090,26 +6622,19 @@ void main() {
             findsNothing,
           );
           expect(
-            find.byKey(
-              const ValueKey<String>('route-swipe-deck-unified-header'),
-            ),
-            findsOneWidget,
-          );
-          expect(
             find.byKey(const ValueKey<String>('swipe-deck-unified-header-tap')),
             findsOneWidget,
           );
 
+          // Konum seçilmemişken yalnızca "Konum Seç" görünür, 2. satır yoktur
           final citiesText = tester.widget<Text>(
             find.byKey(const ValueKey<String>('swipe-deck-header-cities')),
           );
-          final metaText = tester.widget<Text>(
-            find.byKey(const ValueKey<String>('swipe-deck-header-meta')),
-          );
           expect(citiesText.data, 'Konum Seç');
-          expect(metaText.data, 'Özgün Rota');
-          expect(metaText.data, isNot(contains('Kişi')));
-          expect(metaText.data, isNot(contains('Sınırsız')));
+          expect(
+            find.byKey(const ValueKey<String>('swipe-deck-header-meta')),
+            findsNothing,
+          );
 
           vm.dispose();
         },
@@ -7196,16 +6721,15 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
-          // Sol üst başlık 1. satır: yalnızca seçili şehirler
-          // 2. satır: yalnızca aktif kaynak özeti
+          // Konum başlığı 1. satır: seçili ülkeler, 2. satır: seçili şehirler
           final citiesText = tester.widget<Text>(
             find.byKey(const ValueKey<String>('swipe-deck-header-cities')),
           );
           final metaText = tester.widget<Text>(
             find.byKey(const ValueKey<String>('swipe-deck-header-meta')),
           );
-          expect(citiesText.data, 'Sevilla, Cadiz');
-          expect(metaText.data, 'Özgün Rota');
+          expect(citiesText.data, 'İspanya');
+          expect(metaText.data, 'Sevilla, Cadiz');
 
           vm.dispose();
         },
@@ -9167,7 +8691,8 @@ void main() {
             );
             expect(find.text('Avrupa, Asya'), findsOneWidget);
             expect(find.text('Batı Avrupa, Doğu Asya'), findsOneWidget);
-            expect(find.text('Türkiye, Japonya'), findsOneWidget);
+            // Kart üstündeki konum başlığı da aynı ülkeleri gösterir
+            expect(find.text('Türkiye, Japonya'), findsNWidgets(2));
 
             await tester.tap(
               find.byKey(const ValueKey<String>('route-settings-close-button')),
@@ -10281,7 +9806,7 @@ void main() {
     );
 
     testWidgets(
-      'Swipe Deck kartında başlık ve konumun altında kısaltılmış özet görünür; dokununca fotoğraf değişmez ve tam metin bottom sheet açılır',
+      'Swipe Deck ön yüzünde özet yer almaz; isme dokununca kart çevrilir ve arka yüzde tam short_summary görünür',
       (WidgetTester tester) async {
         final routesApiService = buildSummaryDeckApiService(
           items: <Map<String, dynamic>>[
@@ -10342,38 +9867,22 @@ void main() {
         final locationFinder = find.byKey(
           const ValueKey<String>('swipe-card-place-location'),
         );
-        final summaryTapFinder = find.byKey(
-          const ValueKey<String>('swipe-card-place-short-summary-tap'),
-        );
-        final summaryTextFinder = find.byKey(
-          const ValueKey<String>('swipe-card-place-short-summary'),
-        );
-
         expect(titleFinder, findsOneWidget);
         expect(locationFinder, findsOneWidget);
-        expect(summaryTapFinder, findsOneWidget);
-        expect(summaryTextFinder, findsOneWidget);
-        expect(find.text('Devamını gör'), findsOneWidget);
-
-        // Konumun hemen altında dikey yerleşim doğrulaması
-        final locationBottom = tester.getBottomLeft(locationFinder).dy;
-        final summaryTop = tester.getTopLeft(summaryTextFinder).dy;
-        expect(summaryTop, greaterThanOrEqualTo(locationBottom));
-
-        // Kısaltılmış özet metni gösteriliyor
-        final renderedSummaryText =
-            tester.widget<Text>(summaryTextFinder).data!;
-        expect(renderedSummaryText, vm.currentDeckPlace!.compactShortSummary);
-        expect(renderedSummaryText.endsWith('...'), isTrue);
-
-        // Özet alanına dokun -> fotoğraf DEĞİŞMEZ (0 kalır) ve tam metin sheet'i açılır
-        expect(vm.currentPhotoIndex, 0);
-        await tester.tap(summaryTapFinder);
-        await tester.pumpAndSettle();
-
-        expect(vm.currentPhotoIndex, 0);
+        // Ön yüzde özet önizlemesi yok (özet arka yüzde)
         expect(
-          find.byKey(const ValueKey<String>('swipe-card-place-summary-sheet')),
+          find.byKey(const ValueKey<String>('swipe-card-place-short-summary')),
+          findsNothing,
+        );
+        expect(find.text('Devamını gör'), findsNothing);
+
+        // İsme dokun -> kart çevrilir, tam metin arka yüzde görünür
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-flip-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-card-back-face')),
           findsOneWidget,
         );
         expect(
@@ -10383,35 +9892,28 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(longSummary), findsOneWidget);
-        expect(find.text('İstanbul · Türkiye'), findsOneWidget);
         expect(find.text('2 sa'), findsOneWidget);
-
-        // Sheet kapatılır
+        // Ön yüze dön
         await tester.tap(
-          find.byKey(
-            const ValueKey<String>('swipe-card-place-summary-close-button'),
-          ),
+          find.byKey(const ValueKey<String>('swipe-card-flip-to-front')),
         );
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey<String>('swipe-card-place-summary-sheet')),
+          find.byKey(const ValueKey<String>('swipe-card-back-face')),
           findsNothing,
         );
-
-        // Kartın orta fotoğraf alanına dokununca fotoğraf geçişi hâlâ çalışır
-        await tester.tap(
-          find.byKey(const ValueKey<String>('swipe-card-photo-tap-area')),
-        );
-        await tester.pumpAndSettle();
-        expect(vm.currentPhotoIndex, 1);
-
-        // Sonraki mekana geç (short_summary: null) -> özet alanı görünmez
+        // Sonraki mekan (short_summary: null) -> arka yüzde sade bilgi
         vm.swipeCurrentPlaceRight();
         await tester.pumpAndSettle();
         expect(vm.currentDeckPlace!.id, 'place-no-summary');
-        expect(summaryTapFinder, findsNothing);
-        expect(summaryTextFinder, findsNothing);
-
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-card-flip-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-card-place-summary-empty')),
+          findsOneWidget,
+        );
         vm.dispose();
       },
     );
@@ -10481,19 +9983,19 @@ void main() {
           // Özet sheet'ini aç ve Dark & Light'ta 0 overflow doğrula
           await tester.tap(
             find.byKey(
-              const ValueKey<String>('swipe-card-place-short-summary-tap'),
+              const ValueKey<String>('swipe-card-flip-button'),
             ),
           );
           await tester.pumpAndSettle();
           expect(
-            find.byKey(const ValueKey<String>('swipe-card-place-summary-sheet')),
+            find.byKey(const ValueKey<String>('swipe-card-back-face')),
             findsOneWidget,
           );
           expect(tester.takeException(), isNull);
 
           await tester.tap(
             find.byKey(
-              const ValueKey<String>('swipe-card-place-summary-close-button'),
+              const ValueKey<String>('swipe-card-flip-to-front'),
             ),
           );
           await tester.pumpAndSettle();
@@ -10662,23 +10164,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Başlangıçta DB AI özeti olmadığı için kart üzerinde fallback short_summary görünür
-        expect(
-          tester
-              .widget<Text>(
-                find.byKey(
-                  const ValueKey<String>('swipe-card-place-short-summary'),
-                ),
-              )
-              .data,
-          SwipeDeckPlaceItem.truncateSummary(neueBurgShortSummary),
-        );
-
         // 1. Özet alanına tıkla -> fotoğraf değişmez, AI Bakışı yüklenirken YALNIZCA loading görünür (short_summary tekrar etmez)
         expect(vm.currentPhotoIndex, 0);
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-short-summary-tap'),
+            const ValueKey<String>('swipe-card-flip-button'),
           ),
         );
         await tester.pump();
@@ -10721,7 +10211,7 @@ void main() {
 
         // AI Bakışı başarılı -> YALNIZCA AI Bakışı görünür; short_summary (full-text) GÖSTERİLMEZ!
         expect(
-          find.byKey(const ValueKey<String>('swipe-card-place-summary-sheet')),
+          find.byKey(const ValueKey<String>('swipe-card-back-face')),
           findsOneWidget,
         );
         expect(
@@ -10764,29 +10254,18 @@ void main() {
         expect(find.text('Visiting Vienna'), findsOneWidget);
         expect(find.text('Tripadvisor'), findsOneWidget);
 
-        // 2. Kapat -> kart önizlemesi artık bellek önbelleğindeki AI özetiyle güncellenmiş olmalı
+        // 2. Ön yüze dön
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-summary-close-button'),
+            const ValueKey<String>('swipe-card-flip-to-front'),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(
-          tester
-              .widget<Text>(
-                find.byKey(
-                  const ValueKey<String>('swipe-card-place-short-summary'),
-                ),
-              )
-              .data,
-          SwipeDeckPlaceItem.truncateSummary(neueBurgAiSummary),
-        );
-
         // Aynı mekana 2. kez tıkla -> bellek önbelleğinden gelir, 2. HTTP isteği atılmaz!
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-short-summary-tap'),
+            const ValueKey<String>('swipe-card-flip-button'),
           ),
         );
         await tester.pumpAndSettle();
@@ -10802,7 +10281,7 @@ void main() {
 
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-summary-close-button'),
+            const ValueKey<String>('swipe-card-flip-to-front'),
           ),
         );
         await tester.pumpAndSettle();
@@ -10812,7 +10291,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final aiPillFinder = find.byKey(
-          const ValueKey<String>('swipe-card-place-ai-trigger-pill'),
+          const ValueKey<String>('swipe-card-flip-button'),
         );
         expect(aiPillFinder, findsOneWidget);
         await tester.tap(aiPillFinder);
@@ -10825,152 +10304,6 @@ void main() {
             const ValueKey<String>('swipe-card-place-ai-overview-section'),
           ),
           findsOneWidget,
-        );
-
-        vm.dispose();
-        apiClient.close();
-      },
-    );
-
-    testWidgets(
-      'Kart önizlemesinde DB ai_overview_translations.tr.summary önceliklidir; yoksa short_summary fallback olarak gösterilir',
-      (WidgetTester tester) async {
-        const dbCachedAiSummary =
-            'Schönbrunn Sarayı, Habsburg hanedanının görkemli yazlık sarayı ve UNESCO Dünya Mirası listesindeki barok bahçeleriyle tanınır.';
-        const fallbackOnlyShortSummary =
-            'Viyana merkezinde gotik mimarisi ve renkli çatı kiremitleriyle şehrin simgesi olan katedral.';
-
-        // Unit: tr önceliği ve ilk dolu dil fallback'i
-        final enFallbackItem = SwipeDeckPlaceItem.fromJson(<String, dynamic>{
-          'id': 'place-en-only',
-          'name': 'Prater',
-          'country_code': 'AT',
-          'country_name': 'Avusturya',
-          'city': 'Viyana',
-          'short_summary': 'Kısa yerel özet',
-          'ai_overview_translations': <String, dynamic>{
-            'en': <String, dynamic>{
-              'summary': 'Historic amusement park featuring the Giant Ferris Wheel.',
-            },
-          },
-          'photo_urls': <String>[],
-          'supported_modes': <String>['ORIGINAL_ROUTE'],
-        });
-        expect(
-          enFallbackItem.aiOverviewSummary,
-          'Historic amusement park featuring the Giant Ferris Wheel.',
-        );
-        expect(
-          enFallbackItem.resolvePreviewSummary(),
-          'Historic amusement park featuring the Giant Ferris Wheel.',
-        );
-
-        final mockClient = MockClient((http.Request request) async {
-          if (request.method == 'GET' &&
-              request.url.path == '/routes/discovery-deck') {
-            return http.Response.bytes(
-              utf8.encode(
-                jsonEncode(<String, dynamic>{
-                  'success': true,
-                  'data': <String, dynamic>{
-                    'mode': 'PLACES',
-                    'count': 2,
-                    'items': <Map<String, dynamic>>[
-                      <String, dynamic>{
-                        'id': 'place-schonbrunn',
-                        'name': 'Schönbrunn Sarayı',
-                        'country_code': 'AT',
-                        'country_name': 'Avusturya',
-                        'city': 'Viyana',
-                        'short_summary': neueBurgShortSummary,
-                        'ai_overview_translations': <String, dynamic>{
-                          'tr': <String, dynamic>{
-                            'summary': dbCachedAiSummary,
-                          },
-                          'en': <String, dynamic>{
-                            'summary': 'English fallback summary.',
-                          },
-                        },
-                        'photo_urls': <String>[
-                          'https://cdn.beenhere.dev/places/schonbrunn-1.jpg',
-                        ],
-                        'estimated_duration_minutes': 150,
-                        'supported_modes': <String>['ORIGINAL_ROUTE'],
-                      },
-                      <String, dynamic>{
-                        'id': 'place-stephansdom',
-                        'name': 'Aziz Stefan Katedrali',
-                        'country_code': 'AT',
-                        'country_name': 'Avusturya',
-                        'city': 'Viyana',
-                        'short_summary': fallbackOnlyShortSummary,
-                        'ai_overview_translations': <String, dynamic>{},
-                        'photo_urls': <String>[
-                          'https://cdn.beenhere.dev/places/stephansdom-1.jpg',
-                        ],
-                        'estimated_duration_minutes': 60,
-                        'supported_modes': <String>['ORIGINAL_ROUTE'],
-                      },
-                    ],
-                  },
-                }),
-              ),
-              200,
-              headers: const <String, String>{
-                'content-type': 'application/json; charset=utf-8',
-              },
-            );
-          }
-          return http.Response('Not found', 404);
-        });
-
-        final apiClient = BeenHereApiClient(
-          baseUrl: 'https://api.beenhere.test',
-          client: mockClient,
-        );
-        final vm = RouteBuilderViewModel(
-          routesApiService: RoutesApiService(apiClient: apiClient),
-          placesApiService: PlacesApiService(apiClient: apiClient),
-        );
-
-        final tr = RouteBuilderViewModel.findStaticCountryByCode('TR')!;
-        vm.toggleCitySelection(tr.cities.first);
-        vm.enterRouteCreationFlow();
-        vm.openOriginalRouteSwipeDeck();
-        await vm.loadSwipeDeckPlaces();
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: BeenHereTheme.darkTheme,
-            home: Scaffold(
-              body: ListenableBuilder(
-                listenable: vm,
-                builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        // 1. Kartta ai_overview_translations.tr.summary short_summary yerine öncelikli gösterilir
-        final summaryFinder = find.byKey(
-          const ValueKey<String>('swipe-card-place-short-summary'),
-        );
-        expect(summaryFinder, findsOneWidget);
-        expect(
-          tester.widget<Text>(summaryFinder).data,
-          SwipeDeckPlaceItem.truncateSummary(dbCachedAiSummary),
-        );
-        expect(find.text('Devamını gör'), findsOneWidget);
-
-        // 2. ai_overview_translations boş olan 2. mekana geç -> fallback short_summary gösterilir
-        vm.swipeCurrentPlaceRight();
-        await tester.pumpAndSettle();
-
-        expect(summaryFinder, findsOneWidget);
-        expect(
-          tester.widget<Text>(summaryFinder).data,
-          SwipeDeckPlaceItem.truncateSummary(fallbackOnlyShortSummary),
         );
 
         vm.dispose();
@@ -11108,7 +10441,7 @@ void main() {
         // 1. NO_API_KEY -> otomatik short_summary fallback görünür, hata/retry yok
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-short-summary-tap'),
+            const ValueKey<String>('swipe-card-flip-button'),
           ),
         );
         await tester.pumpAndSettle();
@@ -11137,14 +10470,14 @@ void main() {
         // Kapatıp tekrar açınca available: false önbelleklendiği için 2. istek gitmez
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-summary-close-button'),
+            const ValueKey<String>('swipe-card-flip-to-front'),
           ),
         );
         await tester.pumpAndSettle();
 
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-short-summary-tap'),
+            const ValueKey<String>('swipe-card-flip-button'),
           ),
         );
         await tester.pumpAndSettle();
@@ -11152,7 +10485,7 @@ void main() {
 
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-summary-close-button'),
+            const ValueKey<String>('swipe-card-flip-to-front'),
           ),
         );
         await tester.pumpAndSettle();
@@ -11163,7 +10496,7 @@ void main() {
 
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-ai-trigger-pill'),
+            const ValueKey<String>('swipe-card-flip-button'),
           ),
         );
         await tester.pumpAndSettle();
@@ -11286,7 +10619,7 @@ void main() {
         // 1. 503 hatası -> fallback short_summary + kompakt 'AI Bakışı yüklenemedi' & 'Tekrar Dene' çubuğu görünür
         await tester.tap(
           find.byKey(
-            const ValueKey<String>('swipe-card-place-short-summary-tap'),
+            const ValueKey<String>('swipe-card-flip-button'),
           ),
         );
         await tester.pumpAndSettle();
@@ -11464,7 +10797,7 @@ void main() {
           // 1. Önce 503 -> short_summary fallback + Tekrar Dene çubuğu 0 overflow
           await tester.tap(
             find.byKey(
-              const ValueKey<String>('swipe-card-place-short-summary-tap'),
+              const ValueKey<String>('swipe-card-flip-button'),
             ),
           );
           await tester.pumpAndSettle();
@@ -11477,6 +10810,12 @@ void main() {
           expect(tester.takeException(), isNull);
 
           // 2. Tekrar Dene -> AI Bakışı tam içerik 0 overflow
+          await tester.ensureVisible(
+            find.byKey(
+              const ValueKey<String>('swipe-card-place-ai-overview-retry'),
+            ),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(
             find.byKey(
               const ValueKey<String>('swipe-card-place-ai-overview-retry'),
@@ -11493,7 +10832,7 @@ void main() {
 
           await tester.tap(
             find.byKey(
-              const ValueKey<String>('swipe-card-place-summary-close-button'),
+              const ValueKey<String>('swipe-card-flip-to-front'),
             ),
           );
           await tester.pumpAndSettle();
@@ -11504,7 +10843,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             find.byKey(
-              const ValueKey<String>('swipe-card-place-ai-trigger-pill'),
+              const ValueKey<String>('swipe-card-flip-button'),
             ),
             findsOneWidget,
           );
