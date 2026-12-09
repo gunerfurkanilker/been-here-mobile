@@ -8,6 +8,7 @@ import '../view_models/route_builder_view_model.dart';
 import 'route_budget_selector_step.dart';
 import 'route_date_selector_step.dart';
 import 'route_parameters_selectors.dart';
+import 'route_stage_top_bar.dart';
 
 /// Wireframe 3: Günlük / Esnek Rota Planlama Ekranı (Day Planning Stage).
 ///
@@ -16,7 +17,7 @@ import 'route_parameters_selectors.dart';
 /// - 2. adım tarih seçimine duyarlı başlangıç/gün/bitiş özeti veya esnek `X Gün` dropdown'ı
 /// - `Seçtiğin Konumlar` havuzu (çoklu seçim ve tek dokunuşla güne toplu aktarım)
 /// - Sol dikey `Gün X` şeridine basılarak sıralaması değiştirilebilen gün kartları
-/// - Tam genişlikli `Gün Ekle` butonu ve sabit alt navigasyon çubuğu (`←` & `Sonraki Adım`)
+/// - Tam genişlikli `Gün Ekle` butonu ve üst aşama satırı (`←` & `Sonraki Adım`)
 class RouteDayPlanningView extends StatefulWidget {
   const RouteDayPlanningView({
     super.key,
@@ -700,6 +701,28 @@ class _RouteDayPlanningViewState extends State<RouteDayPlanningView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // 0. ÜST AŞAMA SATIRI: [ ← ] Planlama [ Sonraki Adım → ]
+              //    (Rota oluşturma sürecinde uygulamanın üst barı gizli.)
+              RouteStageTopBar(
+                title: 'Planlama',
+                backTooltip: 'Mekan Seçimine Dön',
+                backButtonKey: const ValueKey<String>(
+                  'day-planning-back-button',
+                ),
+                onBack: () {
+                  HapticFeedback.lightImpact();
+                  _vm.backFromDayPlanningToSwipeDeck();
+                },
+                nextLabel: 'Sonraki Adım',
+                nextButtonKey: const ValueKey<String>(
+                  'day-planning-next-step-button',
+                ),
+                onNext: () {
+                  HapticFeedback.mediumImpact();
+                  _vm.openRequirementsStage();
+                },
+              ),
+
               // 1 & 2. ANA KAYDIRILABİLİR İÇERİK ALANI (Üst Planlama Bilgileri + Mod Seçici + Günler)
               Expanded(
                 child: ScrollConfiguration(
@@ -729,18 +752,8 @@ class _RouteDayPlanningViewState extends State<RouteDayPlanningView> {
                 ),
               ),
 
-              // 3. SABİT ALT AKSİYON ÇUBUĞU: [ ← ] [ Sonraki Adım ]
-              _DayPlanningBottomBar(
-                bottomPadding: bottomPad,
-                onTapBack: () {
-                  HapticFeedback.lightImpact();
-                  _vm.backFromDayPlanningToSwipeDeck();
-                },
-                onTapNextStep: () {
-                  HapticFeedback.mediumImpact();
-                  _vm.openRequirementsStage();
-                },
-              ),
+              // Alt menünün arkasında içerik kalmasın diye güvenli boşluk.
+              SizedBox(height: bottomPad),
             ],
           ),
         );
@@ -3240,99 +3253,6 @@ class _MiniSquareActionIcon extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-// =============================================================================
-// 3. SABİT ALT AKSİYON ÇUBUĞU: [ ← ] [ Sonraki Adım ]
-// =============================================================================
-class _DayPlanningBottomBar extends StatelessWidget {
-  const _DayPlanningBottomBar({
-    required this.bottomPadding,
-    required this.onTapBack,
-    required this.onTapNextStep,
-  });
-
-  final double bottomPadding;
-  final VoidCallback onTapBack;
-  final VoidCallback onTapNextStep;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = BeenHereThemeController.instance.isDark;
-    final primaryBg = isDark
-        ? BeenHereColors.primaryCompass
-        : BeenHereColors.verifiedEmerald;
-    final primaryFg = isDark ? BeenHereDarkColors.background : Colors.white;
-
-    return Container(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPadding),
-      decoration: BoxDecoration(
-        color: BeenHereColors.background,
-        border: Border(
-          top: BorderSide(
-            color: BeenHereColors.borderSubtle.withValues(alpha: 0.55),
-            width: 0.9,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Tooltip(
-            message: 'Mekan Seçimine Dön',
-            child: Material(
-              color: BeenHereColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              child: InkWell(
-                key: const ValueKey<String>('day-planning-back-button'),
-                onTap: onTapBack,
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  width: 54,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: BeenHereColors.borderSubtle),
-                  ),
-                  alignment: Alignment.center,
-                  child: PhosphorIcon(
-                    PhosphorIcons.arrowLeft(PhosphorIconsStyle.bold),
-                    size: 20,
-                    color: BeenHereColors.textPrimary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: SizedBox(
-              height: 46,
-              child: FilledButton(
-                key: const ValueKey<String>('day-planning-next-step-button'),
-                onPressed: onTapNextStep,
-                style: FilledButton.styleFrom(
-                  backgroundColor: primaryBg,
-                  foregroundColor: primaryFg,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: const Text(
-                  'Sonraki Adım',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

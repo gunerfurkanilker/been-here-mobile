@@ -7,6 +7,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../../data/services/media_api_service.dart';
 import '../../../core/theme/been_here_theme.dart';
 import '../view_models/route_builder_view_model.dart';
+import 'route_stage_top_bar.dart';
 
 /// Aşama 3: Gereksinimler Ekranı (Konaklama Türü, Ulaşım Türü & Kişiye Özel Evraklar).
 ///
@@ -460,6 +461,27 @@ class _RouteRequirementsViewState extends State<RouteRequirementsView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // ÜST AŞAMA SATIRI: [ ← ] Gereksinimler [ Özeti Gör & Kaydet → ]
+              // (Rota oluşturma sürecinde uygulamanın üst barı gizli.)
+              KeyedSubtree(
+                key: const ValueKey<String>('route-requirements-top-bar'),
+                child: RouteStageTopBar(
+                  title: 'Gereksinimler',
+                  backTooltip: 'Planlamaya Dön',
+                  backButtonKey: const ValueKey<String>(
+                    'requirements-back-button',
+                  ),
+                  onBack: () {
+                    HapticFeedback.lightImpact();
+                    _vm.returnToDayPlanningFromRequirements();
+                  },
+                  nextLabel: 'Özeti Gör & Kaydet',
+                  nextButtonKey: const ValueKey<String>(
+                    'requirements-save-button',
+                  ),
+                  onNext: () => _showFinalSummarySheet(context),
+                ),
+              ),
               Expanded(
                 child: ScrollConfiguration(
                   behavior: ScrollConfiguration.of(context).copyWith(
@@ -940,87 +962,8 @@ class _RouteRequirementsViewState extends State<RouteRequirementsView> {
                 ),
               ),
 
-              // ---------------------------------------------------------------
-              // SABİT ALT NAVİGASYON ÇUBUĞU: [ ← ] [ Özeti Gör & Kaydet ]
-              // ---------------------------------------------------------------
-              Container(
-                key: const ValueKey<String>('route-requirements-bottom-bar'),
-                padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPad),
-                decoration: BoxDecoration(
-                  color: BeenHereColors.background,
-                  border: Border(
-                    top: BorderSide(
-                      color: BeenHereColors.borderSubtle.withValues(alpha: 0.55),
-                      width: 0.9,
-                    ),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Tooltip(
-                      message: 'Planlamaya Dön',
-                      child: Material(
-                        color: BeenHereColors.surface,
-                        borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          key: const ValueKey<String>(
-                            'requirements-back-button',
-                          ),
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            _vm.returnToDayPlanningFromRequirements();
-                          },
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            width: 54,
-                            height: 46,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: BeenHereColors.borderSubtle,
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: PhosphorIcon(
-                              PhosphorIcons.arrowLeft(PhosphorIconsStyle.bold),
-                              size: 20,
-                              color: BeenHereColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 46,
-                        child: FilledButton(
-                          key: const ValueKey<String>(
-                            'requirements-save-button',
-                          ),
-                          onPressed: () => _showFinalSummarySheet(context),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: accent,
-                            foregroundColor: primaryFg,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: const Text(
-                            'Özeti Gör & Kaydet',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              // Alt menünün arkasında içerik kalmasın diye güvenli boşluk.
+              SizedBox(height: bottomPad),
             ],
           ),
         );
