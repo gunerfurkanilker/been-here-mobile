@@ -182,7 +182,7 @@ void main() {
 
     Future<void> openSheet(WidgetTester tester) async {
       await tester.tap(
-        find.byKey(const ValueKey('swipe-card-place-short-summary-tap')),
+        find.byKey(const ValueKey('swipe-card-flip-button')),
       );
       await tester.pumpAndSettle();
     }
@@ -193,11 +193,15 @@ void main() {
       final vm = await pumpDeck(tester);
       await openSheet(tester);
 
-      expect(find.text('Innere Stadt, Viyana · Avusturya'), findsOneWidget);
-      expect(find.text('Pastane'), findsOneWidget);
-      expect(find.text('(23,1B yorum)'), findsOneWidget);
+      // Arka yüz başlığı: kategori + puan hapları, mekan adı
       expect(
-        find.byKey(const ValueKey('place-detail-open-status')),
+        find.byKey(const ValueKey('swipe-card-back-face')),
+        findsOneWidget,
+      );
+      expect(find.text('Pastane'), findsOneWidget);
+      expect(find.byKey(const ValueKey('place-detail-rating')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('place-detail-stat-duration')),
         findsOneWidget,
       );
       expect(find.text('Mekan Özeti'), findsOneWidget);
@@ -209,24 +213,23 @@ void main() {
         200,
         scrollable: find
             .descendant(
-              of: find.byKey(const ValueKey('swipe-card-place-summary-sheet')),
+              of: find.byKey(const ValueKey('swipe-card-back-scroll')),
               matching: find.byType(Scrollable),
             )
             .first,
       );
       expect(find.text('Kohlmarkt 14, 1010 Wien'), findsOneWidget);
-      expect(find.text('Haritada Gör'), findsOneWidget);
+      expect(find.text('Harita'), findsOneWidget);
       expect(find.text('Her gün 10:00–19:00'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey('place-detail-opening-hours-toggle')),
+      expect(
+        find.byKey(const ValueKey('place-detail-open-status')),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      expect(find.text('Pazar: 10:00–19:00'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('place-detail-add-to-route')));
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('swipe-card-place-summary-sheet')),
+        find.byKey(const ValueKey('swipe-card-back-face')),
         findsNothing,
       );
       expect(vm.selectedDeckPlaces.map((p) => p.id), ['place-demel']);

@@ -1,0 +1,1843 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../../domain/models/place_discovery_models.dart';
+import '../../../core/theme/been_here_theme.dart';
+import '../view_models/route_builder_view_model.dart';
+import 'place_detail_sheet_sections.dart';
+
+// =============================================================================
+// KEŞİF DESTESİ (Flip-to-Detail) PARÇALARI
+// Stitch "Discovery Deck — Flip-to-Detail" tasarımı:
+// - Kartın üstünde: seçilen mekanların mini kartları (sol) + sonraki adım hapı (sağ)
+// - Ön yüz: tam kart fotoğraf, konum filtresi, arama, kategori hapları,
+//   geri al, çevirme ipucu + mekan adı, pas geç / rotaya ekle
+// - Arka yüz: mekan detayı (kategori, puan, süre/kapanış, özet, fotoğraflar,
+//   adres & bugünkü saatler, Pas Geç / Rotaya Ekle)
+// - Mini kart seçki katmanı: Seçilenler / Seçilmeyenler 3 sütunlu ızgara
+// Backend'de karşılığı olmayan tasarım öğeleri (flaglenen mekanlar butonu,
+// "Ortam: İç Mekan" metriği) bilinçli olarak eklenmedi.
+// =============================================================================
+
+/// Fotoğraf üstündeki koyu cam butonların zemini (tasarım: surface-dim/80).
+const Color _glassFill = Color(0xCC161B26);
+const Color _scrim = Color(0xFF090B12);
+
+/// Vurgu (primary) zemin üstündeki koyu metin/ikon rengi.
+const Color _onAccent = Color(0xFF1B2416);
+
+/// Kategoriye göre kartın arkasındaki ortam ışığı rengi.
+Color discoveryDeckGlowColor(DeckPlaceCategory? category) {
+  switch (category) {
+    case DeckPlaceCategory.food:
+      return const Color(0xFFF2B66D);
+    case DeckPlaceCategory.activity:
+      return const Color(0xFF7CC4F2);
+    case DeckPlaceCategory.destination:
+    case null:
+      return BeenHereColors.primaryCompass;
+  }
+}
+
+/// Ön yüzün alt satırı için "İlçe, Şehir" (yoksa "Ülke, Şehir").
+String discoveryDeckLocationLine(SwipeDeckPlaceItem place) {
+  final district = place.detail.district.trim();
+  final city = place.cityName.trim();
+  if (district.isNotEmpty) {
+    return [district, if (city.isNotEmpty) city].join(', ');
+  }
+  return place.formattedLocation;
+}
+
+Widget _placePhoto(String? url, {BoxFit fit = BoxFit.cover}) {
+  if (url != null && url.isNotEmpty) {
+    return Image.network(
+      url,
+      fit: fit,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => Image.asset(
+        RouteBuilderViewModel.cityPlaceholderAsset,
+        fit: fit,
+      ),
+    );
+  }
+  return Image.asset(RouteBuilderViewModel.cityPlaceholderAsset, fit: fit);
+}
+
+String? _firstPhoto(SwipeDeckPlaceItem place) =>
+    place.photoUrls.isEmpty ? null : place.photoUrls.first;
+
+// -----------------------------------------------------------------------------
+// ÜST SATIR: Mini kart yığını + Sonraki adım hapı
+// -----------------------------------------------------------------------------
+
+class DiscoveryDeckTopBar extends StatelessWidget {
+  const DiscoveryDeckTopBar({
+    super.key,
+    required this.selectedPlaces,
+    required this.isBatchOpen,
+    required this.onToggleBatch,
+    required this.onNextStep,
+  });
+
+  final List<SwipeDeckPlaceItem> selectedPlaces;
+  final bool isBatchOpen;
+  final VoidCallback onToggleBatch;
+  final VoidCallback onNextStep;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = BeenHereColors.primaryCompass;
+    final recent = selectedPlaces.reversed.take(3).toList(growable: false);
+    const double thumb = 32;
+    const double overlap = 8;
+    final int slots = recent.isEmpty ? 3 : recent.length;
+
+    return Row(
+      key: const ValueKey<String>('swipe-deck-top-bar'),
+      children: [
+        Semantics(
+          button: true,
+          label: 'Seçili mekan destesini aç',
+          child: GestureDetector(
+            key: const ValueKey<String>('swipe-deck-mini-deck-button'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onToggleBatch,
+            child: AnimatedScale(
+              duration: const Duration(milliseconds: 160),
+              scale: isBatchOpen ? 1.05 : 1.0,
+              child: SizedBox(
+                width: thumb + (slots - 1) * (thumb - overlap) + 4,
+                height: thumb + 4,
+                child: Stack(
+                  children: [
+                    for (int i = slots - 1; i >= 0; i--)
+                      Positioned(
+                        left: i * (thumb - overlap),
+                        top: 0,
+                        child: Container(
+                          width: thumb + 4,
+                          height: thumb + 4,
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: BeenHereColors.background,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Container(
+                            key: recent.isEmpty
+                                ? ValueKey<String>('swipe-deck-mini-empty-$i')
+                                : ValueKey<String>(
+                                    'swipe-deck-mini-thumb-${recent[i].id}',
+                                  ),
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              color: BeenHereColors.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: i == 0 && recent.isNotEmpty
+                                    ? accent.withValues(alpha: 0.7)
+                                    : BeenHereColors.borderSubtle,
+                              ),
+                            ),
+                            child: recent.isEmpty
+                                ? null
+                                : _placePhoto(_firstPhoto(recent[i])),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const Spacer(),
+        Semantics(
+          button: true,
+          label:
+              'Sonraki adıma geç (${selectedPlaces.length} / ${RouteBuilderViewModel.maxSelectedPlacesQuota} mekan seçili)',
+          child: Material(
+            color: accent,
+            borderRadius: BorderRadius.circular(999),
+            child: InkWell(
+              key: const ValueKey<String>('swipe-deck-preview-button'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: onNextStep,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PhosphorIcon(
+                      PhosphorIcons.backpack(PhosphorIconsStyle.bold),
+                      size: 17,
+                      color: _onAccent,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${selectedPlaces.length}/${RouteBuilderViewModel.maxSelectedPlacesQuota}',
+                      key: const ValueKey<String>('swipe-deck-selected-count'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _onAccent,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    PhosphorIcon(
+                      PhosphorIcons.arrowRight(PhosphorIconsStyle.bold),
+                      size: 15,
+                      color: _onAccent,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// ORTAK KÜÇÜK PARÇALAR
+// -----------------------------------------------------------------------------
+
+/// Fotoğraf üstünde duran yuvarlak cam buton.
+class DiscoveryDeckGlassCircleButton extends StatelessWidget {
+  const DiscoveryDeckGlassCircleButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.size = 40,
+    this.iconColor = Colors.white,
+    this.fill = _glassFill,
+    this.enabled = true,
+  });
+
+  final PhosphorIconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final double size;
+  final Color iconColor;
+  final Color fill;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: Material(
+          color: fill,
+          shape: CircleBorder(
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: enabled ? onTap : null,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Center(
+                child: PhosphorIcon(icon, size: 20, color: iconColor),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sağa-sola süzülen "kartı çevir" parmak ipucu.
+class _SwipeFingerHint extends StatefulWidget {
+  const _SwipeFingerHint();
+
+  @override
+  State<_SwipeFingerHint> createState() => _SwipeFingerHintState();
+}
+
+class _SwipeFingerHintState extends State<_SwipeFingerHint>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
+  bool _hasPlayed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduceMotion || !TickerMode.valuesOf(context).enabled) {
+      _controller.stop();
+    } else if (!_controller.isAnimating && !_hasPlayed) {
+      // İpucu deste açıldığında birkaç tur oynar ve durur (sonsuz animasyon yok).
+      _hasPlayed = true;
+      _controller.repeat(count: 3);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  // Tasarımdaki `finger-swipe-glide` anahtar kareleri.
+  static ({double dx, double opacity}) _frame(double t) {
+    double lerp(double a, double b, double f) => a + (b - a) * f;
+    if (t < 0.18) {
+      final f = t / 0.18;
+      return (dx: lerp(-14, -10, f), opacity: lerp(0, 1, f));
+    }
+    if (t < 0.72) {
+      final f = Curves.easeInOut.transform((t - 0.18) / 0.54);
+      return (dx: lerp(-10, 14, f), opacity: lerp(1, 0.35, f));
+    }
+    if (t < 0.88) {
+      final f = (t - 0.72) / 0.16;
+      return (dx: lerp(14, 18, f), opacity: lerp(0.35, 0, f));
+    }
+    return (dx: 18, opacity: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = PhosphorIcon(
+      PhosphorIcons.handPointing(PhosphorIconsStyle.regular),
+      size: 26,
+      color: Colors.white,
+      shadows: const [Shadow(color: Colors.black54, blurRadius: 6)],
+    );
+    return SizedBox(
+      key: const ValueKey<String>('swipe-card-flip-hint'),
+      height: 30,
+      child: AnimatedBuilder(
+        animation: _controller,
+        child: icon,
+        builder: (context, child) {
+          if (!_controller.isAnimating) return child!;
+          final f = _frame(_controller.value);
+          return Opacity(
+            opacity: f.opacity.clamp(0.0, 1.0),
+            child: Transform.translate(offset: Offset(f.dx, 0), child: child),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _CategoryPill extends StatelessWidget {
+  const _CategoryPill({
+    super.key,
+    required this.label,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: isActive ? BeenHereColors.primaryCompass : _glassFill,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: isActive
+              ? Colors.transparent
+              : Colors.white.withValues(alpha: 0.15),
+        ),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: isActive ? _onAccent : Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// ÖN YÜZ
+// -----------------------------------------------------------------------------
+
+class DiscoveryDeckFrontFace extends StatelessWidget {
+  const DiscoveryDeckFrontFace({
+    super.key,
+    required this.viewModel,
+    required this.place,
+    required this.emptyState,
+    required this.onOpenFilters,
+    required this.onOpenSearch,
+    required this.onUndo,
+    required this.onFlip,
+    required this.onSkip,
+    required this.onAdd,
+  });
+
+  final RouteBuilderViewModel viewModel;
+  final SwipeDeckPlaceItem? place;
+
+  /// Mekan yokken (yükleniyor / hata / konum seç / boş) kart gövdesi.
+  final Widget emptyState;
+  final VoidCallback onOpenFilters;
+  final VoidCallback onOpenSearch;
+  final VoidCallback onUndo;
+  final VoidCallback onFlip;
+  final VoidCallback onSkip;
+  final VoidCallback onAdd;
+
+  Widget _buildLocationButton() {
+    final vm = viewModel;
+    final countries = vm.swipeDeckHeaderCountriesLabel;
+    final cities = vm.swipeDeckHeaderSelectedCitiesLabel;
+    final title = countries ?? vm.swipeDeckHeaderTitleLabel;
+    final subtitle = countries == null
+        ? null
+        : (cities ?? 'Tüm şehirler');
+    const shadow = [
+      Shadow(color: Color(0xB3000000), offset: Offset(0, 1), blurRadius: 4),
+    ];
+
+    return Semantics(
+      button: true,
+      label: 'Konum filtresi: $title${subtitle != null ? ' — $subtitle' : ''}',
+      child: GestureDetector(
+        key: const ValueKey<String>('swipe-deck-unified-header-tap'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onOpenFilters,
+        child: Row(
+          children: [
+            Container(
+              key: const ValueKey<String>('swipe-deck-filter-button'),
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: _glassFill,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+              ),
+              alignment: Alignment.center,
+              child: PhosphorIcon(
+                PhosphorIcons.mapPin(PhosphorIconsStyle.fill),
+                size: 20,
+                color: BeenHereColors.primaryCompass,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          key: const ValueKey<String>(
+                            'swipe-deck-header-cities',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            shadows: shadow,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      PhosphorIcon(
+                        PhosphorIcons.caretDown(PhosphorIconsStyle.bold),
+                        size: 13,
+                        color: Colors.white.withValues(alpha: 0.85),
+                      ),
+                    ],
+                  ),
+                  if (subtitle != null)
+                    Text(
+                      subtitle,
+                      key: const ValueKey<String>('swipe-deck-header-meta'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withValues(alpha: 0.85),
+                        shadows: shadow,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryPills() {
+    final active = viewModel.deckPlaceCategory;
+    void select(DeckPlaceCategory? value) {
+      HapticFeedback.selectionClick();
+      viewModel.setDeckPlaceCategory(value);
+    }
+
+    return SizedBox(
+      height: 34,
+      child: ListView(
+        key: const ValueKey<String>('swipe-deck-category-pills'),
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        children: [
+          _CategoryPill(
+            key: const ValueKey<String>('swipe-deck-category-all'),
+            label: 'Tümü',
+            isActive: active == null,
+            onTap: () => select(null),
+          ),
+          for (final c in DeckPlaceCategory.values) ...[
+            const SizedBox(width: 8),
+            _CategoryPill(
+              key: ValueKey<String>('swipe-deck-category-${c.name}'),
+              label: c.label,
+              isActive: active == c,
+              onTap: () => select(c),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = place;
+    const titleShadow = [
+      Shadow(color: Colors.black87, offset: Offset(0, 2), blurRadius: 6),
+    ];
+
+    return Stack(
+      key: const ValueKey<String>('swipe-deck-card-surface'),
+      fit: StackFit.expand,
+      children: [
+        // 1. Tam kart fotoğraf + üst/alt karartma
+        if (current != null) ...[
+          _placePhoto(_firstPhoto(current)),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0.0, 0.42, 1.0],
+                colors: [
+                  _scrim.withValues(alpha: 0.65),
+                  _scrim.withValues(alpha: 0.0),
+                  _scrim.withValues(alpha: 0.9),
+                ],
+              ),
+            ),
+          ),
+        ] else
+          ColoredBox(
+            color: const Color(0xFF0E1520),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 96),
+              child: emptyState,
+            ),
+          ),
+
+        // 2. Üst: konum filtresi + arama, altında kategori hapları
+        Positioned(
+          top: 20,
+          left: 20,
+          right: 20,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: _buildLocationButton()),
+                  const SizedBox(width: 12),
+                  DiscoveryDeckGlassCircleButton(
+                    key: const ValueKey<String>(
+                      'swipe-deck-manual-search-button',
+                    ),
+                    icon: PhosphorIcons.magnifyingGlass(
+                      PhosphorIconsStyle.bold,
+                    ),
+                    tooltip: 'Mekan ara',
+                    onTap: onOpenSearch,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _buildCategoryPills(),
+            ],
+          ),
+        ),
+
+        // 3. Alt: geri al | çevirme ipucu + ad + konum | pas geç / ekle
+        Positioned(
+          left: 20,
+          right: 20,
+          bottom: 24,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              DiscoveryDeckGlassCircleButton(
+                key: const ValueKey<String>('swipe-deck-undo-button'),
+                icon: PhosphorIcons.arrowCounterClockwise(
+                  PhosphorIconsStyle.bold,
+                ),
+                tooltip: 'Önceki işlemi geri al',
+                size: 44,
+                enabled: viewModel.canUndoSwipe,
+                onTap: onUndo,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: current == null
+                    ? const SizedBox.shrink()
+                    : Semantics(
+                        button: true,
+                        label: 'Kartı çevir ve mekan detayını gör',
+                        child: GestureDetector(
+                          key: const ValueKey<String>('swipe-card-flip-button'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onFlip,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const _SwipeFingerHint(),
+                              const SizedBox(height: 4),
+                              Text(
+                                current.name,
+                                key: const ValueKey<String>(
+                                  'swipe-card-place-title',
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 24,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  letterSpacing: -0.4,
+                                  shadows: titleShadow,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                discoveryDeckLocationLine(current),
+                                key: const ValueKey<String>(
+                                  'swipe-card-place-location',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white.withValues(alpha: 0.9),
+                                  shadows: const [
+                                    Shadow(
+                                      color: Colors.black87,
+                                      offset: Offset(0, 1),
+                                      blurRadius: 4,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              if (current != null)
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DiscoveryDeckGlassCircleButton(
+                      key: const ValueKey<String>('swipe-card-skip-button'),
+                      icon: PhosphorIcons.x(PhosphorIconsStyle.bold),
+                      tooltip: 'Pas Geç',
+                      size: 44,
+                      onTap: onSkip,
+                    ),
+                    const SizedBox(height: 10),
+                    DiscoveryDeckGlassCircleButton(
+                      key: const ValueKey<String>('swipe-card-add-button'),
+                      icon: PhosphorIcons.mapPinPlus(PhosphorIconsStyle.bold),
+                      tooltip: 'Rotaya Ekle',
+                      size: 44,
+                      fill: BeenHereColors.primaryCompass,
+                      iconColor: _onAccent,
+                      onTap: onAdd,
+                    ),
+                  ],
+                )
+              else
+                const SizedBox(width: 44),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// MİNİ KART SEÇKİ KATMANI (Seçilenler / Seçilmeyenler)
+// -----------------------------------------------------------------------------
+
+class DiscoveryDeckBatchOverlay extends StatelessWidget {
+  const DiscoveryDeckBatchOverlay({
+    super.key,
+    required this.viewModel,
+    required this.showSelected,
+    required this.onTabChanged,
+    required this.onClose,
+  });
+
+  final RouteBuilderViewModel viewModel;
+  final bool showSelected;
+  final ValueChanged<bool> onTabChanged;
+  final VoidCallback onClose;
+
+  Widget _tab(String label, bool isActive, VoidCallback onTap, String key) {
+    return GestureDetector(
+      key: ValueKey<String>(key),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: isActive ? BeenHereColors.primaryCompass : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: isActive ? _onAccent : BeenHereColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniCard(SwipeDeckPlaceItem place, {required bool isSelected}) {
+    final accent = BeenHereColors.primaryCompass;
+    return Container(
+      key: ValueKey<String>(
+        '${isSelected ? 'batch-selected' : 'batch-unadded'}-${place.id}',
+      ),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: BeenHereColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isSelected
+              ? accent.withValues(alpha: 0.4)
+              : BeenHereColors.borderSubtle,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _placePhoto(_firstPhoto(place)),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      stops: const [0.0, 0.5],
+                      colors: [
+                        _scrim.withValues(alpha: 0.8),
+                        _scrim.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Semantics(
+                    button: true,
+                    label: isSelected
+                        ? '${place.name} seçimden kaldır'
+                        : '${place.name} rotaya ekle',
+                    child: GestureDetector(
+                      key: ValueKey<String>(
+                        isSelected
+                            ? 'selected-remove-${place.id}'
+                            : 'dismissed-to-selected-${place.id}',
+                      ),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        if (isSelected) {
+                          viewModel.moveSelectedPlaceToDismissed(place);
+                        } else {
+                          viewModel.moveDismissedPlaceToSelected(place);
+                        }
+                      },
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? _scrim.withValues(alpha: 0.75)
+                              : accent,
+                          shape: BoxShape.circle,
+                          border: isSelected
+                              ? Border.all(
+                                  color: Colors.white.withValues(alpha: 0.25),
+                                )
+                              : null,
+                        ),
+                        alignment: Alignment.center,
+                        child: PhosphorIcon(
+                          isSelected
+                              ? PhosphorIcons.x(PhosphorIconsStyle.bold)
+                              : PhosphorIcons.plus(PhosphorIconsStyle.bold),
+                          size: 13,
+                          color: isSelected ? Colors.white : _onAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  place.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: BeenHereColors.textPrimary,
+                  ),
+                ),
+                Text(
+                  place.cityName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: BeenHereColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = viewModel.selectedDeckPlaces;
+    final dismissed = viewModel.dismissedDeckPlaces;
+    final places = showSelected ? selected : dismissed;
+
+    return ClipRRect(
+      key: const ValueKey<String>('swipe-deck-batch-overlay'),
+      borderRadius: BorderRadius.circular(24),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          color: BeenHereColors.background.withValues(alpha: 0.95),
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: BeenHereColors.surface.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: BeenHereColors.borderSubtle),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _tab(
+                          'Seçilenler (${selected.length})',
+                          showSelected,
+                          () => onTabChanged(true),
+                          'swipe-deck-batch-tab-selected',
+                        ),
+                        _tab(
+                          'Seçilmeyenler (${dismissed.length})',
+                          !showSelected,
+                          () => onTabChanged(false),
+                          'swipe-deck-batch-tab-unadded',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  Material(
+                    color: BeenHereColors.surface,
+                    shape: CircleBorder(
+                      side: BorderSide(color: BeenHereColors.borderSubtle),
+                    ),
+                    child: InkWell(
+                      key: const ValueKey<String>('swipe-deck-batch-close'),
+                      customBorder: const CircleBorder(),
+                      onTap: onClose,
+                      child: SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: Center(
+                          child: PhosphorIcon(
+                            PhosphorIcons.x(PhosphorIconsStyle.bold),
+                            size: 15,
+                            color: BeenHereColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Expanded(
+                child: places.isEmpty
+                    ? Center(
+                        child: Text(
+                          showSelected
+                              ? 'Henüz rotaya eklenen mekan yok.'
+                              : 'Henüz pas geçilen mekan yok.',
+                          key: const ValueKey<String>(
+                            'swipe-deck-batch-empty',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: BeenHereColors.textSecondary,
+                          ),
+                        ),
+                      )
+                    : GridView.builder(
+                        physics: const BouncingScrollPhysics(),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 0.72,
+                        ),
+                        itemCount: places.length,
+                        itemBuilder: (_, i) =>
+                            _miniCard(places[i], isSelected: showSelected),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// ARKA YÜZ: MEKAN DETAYI
+// -----------------------------------------------------------------------------
+
+class DiscoveryDeckBackFace extends StatefulWidget {
+  const DiscoveryDeckBackFace({
+    super.key,
+    required this.viewModel,
+    required this.place,
+    required this.onFlipToFront,
+    required this.onSkip,
+    required this.onAdd,
+  });
+
+  final RouteBuilderViewModel viewModel;
+  final SwipeDeckPlaceItem place;
+  final VoidCallback onFlipToFront;
+  final VoidCallback onSkip;
+  final VoidCallback onAdd;
+
+  @override
+  State<DiscoveryDeckBackFace> createState() => _DiscoveryDeckBackFaceState();
+}
+
+class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
+  @override
+  void initState() {
+    super.initState();
+    _loadOverview();
+  }
+
+  @override
+  void didUpdateWidget(covariant DiscoveryDeckBackFace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.place.id != widget.place.id) {
+      _loadOverview();
+    }
+  }
+
+  void _loadOverview() {
+    if (!widget.viewModel.isPlaceAiOverviewRemoteEnabled) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(widget.viewModel.loadPlaceAiOverview(widget.place.id));
+    });
+  }
+
+  /// Öncelik sırasıyla özet gövdesi üretir:
+  /// 1) Özet yükleniyorsa -> yalnızca yükleniyor satırı
+  /// 2) Uzak özet başarılıysa (`overview.hasContent`) -> yalnızca o
+  /// 3) Aksi halde -> `short_summary` (+ hata varsa 'Tekrar Dene' çubuğu)
+  Widget _buildSummaryBody() {
+    final vm = widget.viewModel;
+    final place = widget.place;
+    final isRemote = vm.isPlaceAiOverviewRemoteEnabled;
+    final isLoading = vm.isLoadingAiOverviewForPlace(place.id);
+    final PlaceAiOverview? overview = vm.aiOverviewForPlace(place.id);
+    final String? error = vm.aiOverviewErrorForPlace(place.id);
+    final bool isPendingInitialLoad =
+        isRemote && overview == null && error == null;
+    final bodyStyle = TextStyle(
+      fontSize: 13.5,
+      height: 1.55,
+      color: BeenHereColors.textSecondary,
+    );
+
+    if (isRemote && (isLoading || isPendingInitialLoad)) {
+      return Row(
+        key: const ValueKey<String>('swipe-card-place-ai-overview-loading'),
+        children: [
+          SizedBox(
+            width: 15,
+            height: 15,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: BeenHereColors.primaryCompass,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('Mekan özeti hazırlanıyor...', style: bodyStyle),
+          ),
+        ],
+      );
+    }
+
+    if (isRemote && overview != null && overview.hasContent) {
+      return Column(
+        key: const ValueKey<String>('swipe-card-place-ai-overview-section'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (overview.summary.isNotEmpty)
+            Text(
+              overview.summary,
+              key: const ValueKey<String>(
+                'swipe-card-place-ai-overview-summary',
+              ),
+              style: bodyStyle,
+            ),
+          if (overview.sectionTitle.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              overview.sectionTitle,
+              key: const ValueKey<String>(
+                'swipe-card-place-ai-overview-section-title',
+              ),
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+                color: BeenHereColors.textPrimary,
+              ),
+            ),
+          ],
+          if (overview.bullets.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (int i = 0; i < overview.bullets.length; i++)
+              Padding(
+                padding: EdgeInsets.only(
+                  bottom: i < overview.bullets.length - 1 ? 8 : 0,
+                ),
+                child: _buildBulletRow(overview.bullets[i], i),
+              ),
+          ],
+          if (overview.sources.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final source in overview.sources)
+                  _buildSourceChip(source),
+              ],
+            ),
+          ],
+        ],
+      );
+    }
+
+    final Widget? retryBar = (isRemote && error != null)
+        ? Container(
+            key: const ValueKey<String>(
+              'swipe-card-place-ai-overview-retry-bar',
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: BeenHereColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: BeenHereColors.borderSubtle),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Mekan özeti yüklenemedi',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: BeenHereColors.textSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  key: const ValueKey<String>(
+                    'swipe-card-place-ai-overview-retry',
+                  ),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    unawaited(
+                      vm.loadPlaceAiOverview(place.id, forceRefresh: true),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: BeenHereColors.primaryCompass.withValues(
+                          alpha: 0.45,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      'Tekrar Dene',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: BeenHereColors.primaryCompass,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : null;
+
+    if (place.hasShortSummary) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            place.shortSummary!.trim(),
+            key: const ValueKey<String>('swipe-card-place-summary-full-text'),
+            style: bodyStyle,
+          ),
+          if (retryBar != null) ...[const SizedBox(height: 12), retryBar],
+        ],
+      );
+    }
+    if (retryBar != null) return retryBar;
+    if (place.hasAiOverviewSummary) {
+      return Text(
+        place.aiOverviewSummary!.trim(),
+        key: const ValueKey<String>('swipe-card-place-ai-overview-summary'),
+        style: bodyStyle,
+      );
+    }
+    return Text(
+      'Bu mekan için henüz özet bilgisi bulunmuyor.',
+      key: const ValueKey<String>('swipe-card-place-summary-empty'),
+      style: bodyStyle,
+    );
+  }
+
+  Widget _buildBulletRow(PlaceAiOverviewBullet bullet, int index) {
+    return Text.rich(
+      TextSpan(
+        style: TextStyle(
+          fontSize: 13.5,
+          height: 1.48,
+          color: BeenHereColors.textPrimary,
+        ),
+        children: [
+          TextSpan(
+            text: '• ',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: BeenHereColors.primaryCompass,
+            ),
+          ),
+          if (bullet.title.isNotEmpty)
+            TextSpan(
+              text: bullet.text.isNotEmpty ? '${bullet.title}: ' : bullet.title,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          if (bullet.text.isNotEmpty) TextSpan(text: bullet.text),
+        ],
+      ),
+      key: ValueKey<String>('swipe-card-place-ai-overview-bullet-$index'),
+    );
+  }
+
+  Widget _buildSourceChip(PlaceAiOverviewSource source) {
+    final label = source.title.isNotEmpty ? source.title : source.url;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 240),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: BeenHereColors.surface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: BeenHereColors.borderSubtle),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PhosphorIcon(
+              PhosphorIcons.linkSimple(PhosphorIconsStyle.bold),
+              size: 11.5,
+              color: BeenHereColors.textSecondary,
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: BeenHereColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openInMaps(PlaceDetailInfo detail) async {
+    final params = <String, String>{
+      'api': '1',
+      'query': detail.hasCoordinates
+          ? '${detail.latitude},${detail.longitude}'
+          : (detail.address ?? widget.place.name),
+      if (detail.googlePlaceId != null)
+        'query_place_id': detail.googlePlaceId!,
+    };
+    final uri = Uri.https('www.google.com', '/maps/search/', params);
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Harita açılamadı.')),
+      );
+    }
+  }
+
+  Widget _headerChip({required Widget child, Key? key}) {
+    return Container(
+      key: key,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: BeenHereColors.surface.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: BeenHereColors.borderSubtle),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _buildHeader(PlaceDetailInfo detail) {
+    final place = widget.place;
+    final bg = BeenHereColors.background;
+    final isDark = BeenHereThemeController.instance.isDark;
+    return SizedBox(
+      height: 112,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _placePhoto(_firstPhoto(place)),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                // Açık temada fotoğraf zemin rengiyle yıkanır ki koyu başlık
+                // metni okunsun; koyu temada tasarımdaki karartma kullanılır.
+                colors: isDark
+                    ? [
+                        _scrim.withValues(alpha: 0.6),
+                        _scrim.withValues(alpha: 0.4),
+                        bg,
+                      ]
+                    : [
+                        bg.withValues(alpha: 0.35),
+                        bg.withValues(alpha: 0.7),
+                        bg,
+                      ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 16, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          if (detail.categoryLabel != null)
+                            _headerChip(
+                              key: const ValueKey<String>(
+                                'place-detail-category',
+                              ),
+                              child: Text(
+                                detail.categoryLabel!,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: BeenHereColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          if (detail.hasRating)
+                            _headerChip(
+                              key: const ValueKey<String>(
+                                'place-detail-rating',
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  PhosphorIcon(
+                                    PhosphorIcons.star(PhosphorIconsStyle.fill),
+                                    size: 12,
+                                    color: const Color(0xFFFBBF24),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    detail.rating!.toStringAsFixed(1),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: BeenHereColors.textPrimary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        place.name,
+                        key: const ValueKey<String>('swipe-card-back-title'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                          color: BeenHereColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Semantics(
+                  button: true,
+                  label: 'Kartın ön yüzüne dön',
+                  child: Material(
+                    color: isDark ? _glassFill : bg.withValues(alpha: 0.9),
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: BeenHereColors.primaryCompass.withValues(
+                          alpha: 0.5,
+                        ),
+                      ),
+                    ),
+                    child: InkWell(
+                      key: const ValueKey<String>('swipe-card-flip-to-front'),
+                      customBorder: const StadiumBorder(),
+                      onTap: widget.onFlipToFront,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PhosphorIcon(
+                              PhosphorIcons.arrowsClockwise(
+                                PhosphorIconsStyle.bold,
+                              ),
+                              size: 14,
+                              color: isDark
+                                  ? BeenHereColors.primaryCompass
+                                  : BeenHereColors.verifiedEmerald,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Ön Yüz',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? BeenHereColors.primaryCompass
+                                    : BeenHereColors.verifiedEmerald,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Tek kart içinde bölmeli metrik şeridi (Ort. Süre | Kapanış).
+  Widget _buildMetricsStrip(PlaceDetailInfo detail, DateTime nowUtc) {
+    final closing = detail.todayClosingLabel(nowUtc);
+    final metrics = <({String label, String value, String key})>[
+      (
+        label: 'Ort. Süre',
+        value: RouteBuilderViewModel.formatDurationTr(
+          widget.place.estimatedDurationMinutes,
+        ),
+        key: 'duration',
+      ),
+      if (closing != null)
+        (
+          label: closing == 'Kapalı' ? 'Bugün' : 'Kapanış',
+          value: closing,
+          key: 'closing',
+        ),
+    ];
+    return Container(
+      key: const ValueKey<String>('place-detail-metrics'),
+      decoration: BoxDecoration(
+        color: BeenHereColors.surface.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: BeenHereColors.borderSubtle),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (int i = 0; i < metrics.length; i++) ...[
+              if (i > 0)
+                VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: BeenHereColors.borderSubtle,
+                ),
+              Expanded(
+                child: Padding(
+                  key: ValueKey<String>('place-detail-stat-${metrics[i].key}'),
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        metrics[i].label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: BeenHereColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        metrics[i].value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: BeenHereColors.textPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title, {PhosphorIconData? icon, Widget? trailing}) {
+    return Row(
+      children: [
+        if (icon != null) ...[
+          PhosphorIcon(icon, size: 16, color: BeenHereColors.primaryCompass),
+          const SizedBox(width: 6),
+        ],
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: BeenHereColors.textPrimary,
+            ),
+          ),
+        ),
+        ?trailing,
+      ],
+    );
+  }
+
+  Widget _buildPhotos(List<PlaceGalleryPhoto> photos) {
+    return Column(
+      key: const ValueKey<String>('place-detail-photos'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(
+          'Fotoğraflar',
+          trailing: Text(
+            '${photos.length} görsel',
+            style: TextStyle(
+              fontSize: 12,
+              color: BeenHereColors.textSecondary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 96,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            itemCount: photos.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              return Container(
+                width: 128,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: BeenHereColors.borderSubtle),
+                ),
+                child: _placePhoto(photos[index].url),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAddressAndHours(PlaceDetailInfo detail, DateTime nowUtc) {
+    final hoursSummary = detail.openingHoursSummary(nowUtc);
+    final isOpen = detail.isOpenAt(nowUtc);
+    final rows = <Widget>[
+      if (detail.address != null)
+        Padding(
+          key: const ValueKey<String>('place-detail-address'),
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              PhosphorIcon(
+                PhosphorIcons.mapPin(PhosphorIconsStyle.fill),
+                size: 18,
+                color: BeenHereColors.primaryCompass,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  detail.address!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: BeenHereColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: BeenHereColors.surface,
+                shape: StadiumBorder(
+                  side: BorderSide(color: BeenHereColors.borderSubtle),
+                ),
+                child: InkWell(
+                  key: const ValueKey<String>('place-detail-open-map'),
+                  customBorder: const StadiumBorder(),
+                  onTap: () => _openInMaps(detail),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      'Harita',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: BeenHereColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (hoursSummary != null)
+        Padding(
+          key: const ValueKey<String>('place-detail-opening-hours'),
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              PhosphorIcon(
+                PhosphorIcons.calendarBlank(PhosphorIconsStyle.regular),
+                size: 18,
+                color: BeenHereColors.primaryCompass,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  hoursSummary,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: BeenHereColors.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              if (isOpen != null) ...[
+                const SizedBox(width: 8),
+                Container(
+                  key: const ValueKey<String>('place-detail-open-status'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isOpen
+                        ? BeenHereColors.primaryCompass.withValues(alpha: 0.18)
+                        : const Color(0xD9690005),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    isOpen ? 'Açık' : 'Kapalı',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: isOpen
+                          ? BeenHereColors.primaryCompass
+                          : const Color(0xFFFFB4AB),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+    ];
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Container(
+      decoration: BoxDecoration(
+        color: BeenHereColors.surface.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: BeenHereColors.borderSubtle),
+      ),
+      child: Column(
+        children: [
+          for (int i = 0; i < rows.length; i++) ...[
+            if (i > 0)
+              Divider(height: 1, thickness: 1, color: BeenHereColors.borderSubtle),
+            rows[i],
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final place = widget.place;
+    final detail = place.detail;
+    final nowUtc = DateTime.now().toUtc();
+    final photos = detail.gallery.isNotEmpty
+        ? detail.gallery
+        : place.photoUrls
+            .map((url) => PlaceGalleryPhoto(url: url))
+            .toList(growable: false);
+    const gap = SizedBox(height: 20);
+
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (context, _) {
+        final isAlreadyAdded = widget.viewModel.selectedDeckPlaces
+            .any((selected) => selected.id == place.id);
+        return Container(
+          key: const ValueKey<String>('swipe-card-back-face'),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: BeenHereColors.background,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: BeenHereColors.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(detail),
+              Expanded(
+                child: SingleChildScrollView(
+                  key: const ValueKey<String>('swipe-card-back-scroll'),
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildMetricsStrip(detail, nowUtc),
+                      gap,
+                      Column(
+                        key: const ValueKey<String>(
+                          'place-detail-overview-card',
+                        ),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _sectionTitle(
+                            'Mekan Özeti',
+                            icon: PhosphorIcons.sparkle(
+                              PhosphorIconsStyle.fill,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          _buildSummaryBody(),
+                          if (detail.vibes.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              key: const ValueKey<String>('place-detail-vibes'),
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final vibe in detail.vibes.take(4))
+                                  PlaceDetailPill(
+                                    label: vibe,
+                                    background: BeenHereColors.surface,
+                                    borderColor: BeenHereColors.borderSubtle,
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (photos.isNotEmpty) ...[gap, _buildPhotos(photos)],
+                      if (detail.address != null ||
+                          detail.weekdayDescriptions.isNotEmpty) ...[
+                        gap,
+                        _buildAddressAndHours(detail, nowUtc),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: BeenHereColors.borderSubtle),
+                  ),
+                ),
+                child: PlaceDetailBottomActions(
+                  onSkip: widget.onSkip,
+                  onAdd: widget.onAdd,
+                  isAlreadyAdded: isAlreadyAdded,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
