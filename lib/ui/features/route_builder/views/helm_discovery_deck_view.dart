@@ -821,14 +821,14 @@ class _HelmRouteSwipeDeckStageViewState
     final vm = widget.viewModel;
     // Kabukta alt boşluk = güvenli alan + aşağıda görünen menü şeridi
     // (`kRouteBuilderNavPeekHeight`); dümen bu şeridin hemen üstünde durur.
-    final double bottomReserve = MediaQuery.paddingOf(context).bottom + 6;
+    final double bottomReserve = MediaQuery.paddingOf(context).bottom + 10;
     final Color glowColor = _glowColorFor(vm.deckPlaceCategory);
     final bool showCategoryPills = vm.isSwipeDeckRemoteEnabled;
 
     return ColoredBox(
       color: BeenHereColors.background,
       child: Padding(
-        padding: EdgeInsets.only(top: 8, bottom: bottomReserve),
+        padding: EdgeInsets.only(top: 12, bottom: bottomReserve),
         child: Column(
           children: [
             if (showCategoryPills) ...[

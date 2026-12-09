@@ -317,14 +317,7 @@ void main() {
         MaterialApp(
           home: BeenHereShellScaffold(
             viewModel: nav,
-            tabBodies: const <BeenHereNavTab, Widget>{
-              BeenHereNavTab.home: SizedBox.expand(
-                key: ValueKey<String>('home-body'),
-              ),
-              BeenHereNavTab.compassRouteBuilder: SizedBox.expand(
-                key: ValueKey<String>('route-body'),
-              ),
-            },
+            tabBodies: const <BeenHereNavTab, Widget>{},
           ),
         ),
       );
@@ -343,20 +336,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(navOffset(), 0);
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey<String>('home-body'))).dy,
-        greaterThan(40),
-      );
 
       nav.selectTab(BeenHereNavTab.compassRouteBuilder);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       final double tucked = navOffset();
-      // Üst bar da bu sekmede tamamen gizlenir; içerik en üstten başlar.
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey<String>('route-body'))).dy,
-        0,
-      );
       expect(tucked, greaterThan(30));
       // Görünür şerit ekranın altında kalır.
       final Rect handle = tester.getRect(

@@ -281,13 +281,12 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
         final activeTab = widget.viewModel.currentTab;
         final title = _titleForTab(activeTab);
         final rawTopPadding = MediaQuery.paddingOf(context).top;
+        // Scaffold `extendBody` alt boşluğa menü yüksekliğini ekler; ham
+        // güvenli alan Scaffold'un dışında okunur.
+        final rawBottomSafePadding = MediaQuery.paddingOf(context).bottom;
         final totalToolbarHeight = kToolbarHeight + rawTopPadding;
-        // Rota oluşturma sekmesinde üst bar tamamen gizlenir; içerik yalnızca
-        // durum çubuğu güvenli alanını bırakıp ekranın kalanını doldurur.
-        final isRouteBuilderTab =
-            activeTab == BeenHereNavTab.compassRouteBuilder;
-        final appBarFactor = isRouteBuilderTab ? 0.0 : _barsAnimation.value;
-        final effectiveToolbarHeight = totalToolbarHeight * appBarFactor;
+        final effectiveToolbarHeight =
+            totalToolbarHeight * _barsAnimation.value;
         // Topbar gizlenirken veya gizlendiğinde çentikli cihazlarda body'nin
         // durum çubuğu alanına taşmaması için kalan üst güvenli alan korunur.
         final remainingTopSafePadding =
@@ -296,9 +295,9 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
         return Scaffold(
           extendBody: true,
           appBar: _AutoHideAppBar(
-            heightFactor: appBarFactor,
+            heightFactor: _barsAnimation.value,
             totalToolbarHeight: totalToolbarHeight,
-            isInteractive: _isAppBarVisible && !isRouteBuilderTab,
+            isInteractive: _isAppBarVisible,
             child: AppBar(
               titleSpacing: 16,
               elevation: 0,
@@ -353,8 +352,6 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
               ],
             ),
           ),
-          // Üst bar gizliyken durum çubuğu alanı içerikle aynı renkte kalır.
-          backgroundColor: isRouteBuilderTab ? BeenHereColors.background : null,
           body: NotificationListener<ScrollNotification>(
             onNotification: _handleScrollNotification,
             child: Padding(
@@ -369,12 +366,12 @@ class _BeenHereShellScaffoldState extends State<BeenHereShellScaffold>
                       key: ValueKey<BeenHereNavTab>(activeTab),
                       child: activeTab == BeenHereNavTab.compassRouteBuilder
                           // Menü bu sekmede aşağı gizlendiği için içerik
-                          // yalnızca görünen şerit kadar alt boşluk ayırır
-                          // (şerit, ev göstergesi alanının içinde durur).
+                          // yalnızca görünen şerit kadar alt boşluk ayırır.
                           ? MediaQuery(
                               data: MediaQuery.of(context).copyWith(
                                 padding: MediaQuery.paddingOf(context).copyWith(
-                                  bottom: kRouteBuilderNavPeekHeight + 4,
+                                  bottom: rawBottomSafePadding +
+                                      kRouteBuilderNavPeekHeight,
                                 ),
                               ),
                               child: widget.tabBodies[activeTab] ??
