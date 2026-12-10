@@ -1054,6 +1054,9 @@ class DiscoveryDeckBackFace extends StatefulWidget {
 }
 
 class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
+  bool _summaryExpanded = true;
+  bool _hoursExpanded = false;
+
   @override
   void initState() {
     super.initState();
@@ -1064,6 +1067,8 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
   void didUpdateWidget(covariant DiscoveryDeckBackFace oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.place.id != widget.place.id) {
+      _summaryExpanded = true;
+      _hoursExpanded = false;
       _loadOverview();
     }
   }
@@ -1514,76 +1519,244 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     );
   }
 
-  /// Tek kart içinde bölmeli metrik şeridi (Ort. Süre | Kapanış).
+  /// Tasarımdaki "Ziyaret özeti" şeridi: Ort. Süre | Kapanış | Durum.
+  /// Kapanış ve Durum yalnızca saat verisi varsa gösterilir.
   Widget _buildMetricsStrip(PlaceDetailInfo detail, DateTime nowUtc) {
     final closing = detail.todayClosingLabel(nowUtc);
-    final metrics = <({String label, String value, String key})>[
-      (
+    final isOpen = detail.isOpenAt(nowUtc);
+    final cells = <Widget>[
+      _metricCell(
+        key: 'duration',
         label: 'Ort. Süre',
+        leading: PhosphorIcon(
+          PhosphorIcons.clock(PhosphorIconsStyle.regular),
+          size: 14,
+          color: BeenHereColors.primary,
+        ),
         value: RouteBuilderViewModel.formatDurationTr(
           widget.place.estimatedDurationMinutes,
         ),
-        key: 'duration',
       ),
       if (closing != null)
-        (
-          label: closing == 'Kapalı' ? 'Bugün' : 'Kapanış',
-          value: closing,
+        _metricCell(
           key: 'closing',
+          label: closing == 'Kapalı' ? 'Bugün' : 'Kapanış',
+          leading: PhosphorIcon(
+            PhosphorIcons.doorOpen(PhosphorIconsStyle.regular),
+            size: 14,
+            color: BeenHereColors.primary,
+          ),
+          value: closing,
+        ),
+      if (isOpen != null)
+        _metricCell(
+          key: 'status',
+          label: 'Durum',
+          leading: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isOpen ? BeenHereColors.primary : BeenHereColors.error,
+            ),
+          ),
+          value: isOpen ? 'Şu An Açık' : 'Şu An Kapalı',
+          valueKey: const ValueKey<String>('place-detail-open-status'),
+          valueColor: isOpen ? BeenHereColors.primary : BeenHereColors.error,
         ),
     ];
     return Container(
       key: const ValueKey<String>('place-detail-metrics'),
       decoration: BoxDecoration(
-        color: BeenHereColors.surface.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: BeenHereColors.borderSubtle),
+        color: BeenHereColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: BeenHereColors.outlineVariant),
       ),
       child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (int i = 0; i < metrics.length; i++) ...[
+            for (int i = 0; i < cells.length; i++) ...[
               if (i > 0)
                 VerticalDivider(
                   width: 1,
                   thickness: 1,
-                  color: BeenHereColors.borderSubtle,
+                  color: BeenHereColors.outlineVariant,
                 ),
-              Expanded(
-                child: Padding(
-                  key: ValueKey<String>('place-detail-stat-${metrics[i].key}'),
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        metrics[i].label,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: BeenHereColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        metrics[i].value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w700,
-                          color: BeenHereColors.textPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
+              Expanded(child: cells[i]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _metricCell({
+    required String key,
+    required String label,
+    required Widget leading,
+    required String value,
+    Key? valueKey,
+    Color? valueColor,
+  }) {
+    return Padding(
+      key: ValueKey<String>('place-detail-stat-$key'),
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              leading,
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: BeenHereColors.onSurfaceVariant,
                   ),
                 ),
               ),
             ],
-          ],
-        ),
+          ),
+          const SizedBox(height: 5),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              key: valueKey,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: valueColor ?? BeenHereColors.onSurface,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Açılır/kapanır kart başlığı (Mekan Özeti, Çalışma Saatleri).
+  Widget _chevron(bool expanded) {
+    return AnimatedRotation(
+      turns: expanded ? 0.5 : 0,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      child: PhosphorIcon(
+        PhosphorIcons.caretDown(PhosphorIconsStyle.bold),
+        size: 16,
+        color: BeenHereColors.onSurfaceVariant,
+      ),
+    );
+  }
+
+  Widget _collapsible(bool expanded, Widget child) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+      alignment: Alignment.topCenter,
+      child: expanded ? child : const SizedBox(width: double.infinity),
+    );
+  }
+
+  /// "Mekan Özeti" kartı: başlığa dokununca özet + öne çıkanlar açılır.
+  Widget _buildOverviewCard(PlaceDetailInfo detail) {
+    return Container(
+      key: const ValueKey<String>('place-detail-overview-card'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: BeenHereColors.surfaceContainer,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: BeenHereColors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: const ValueKey<String>('place-detail-overview-toggle'),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _summaryExpanded = !_summaryExpanded);
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    PhosphorIcon(
+                      PhosphorIcons.sparkle(PhosphorIconsStyle.fill),
+                      size: 16,
+                      color: BeenHereColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Mekan Özeti',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: BeenHereColors.onSurface,
+                        ),
+                      ),
+                    ),
+                    _chevron(_summaryExpanded),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          _collapsible(
+            _summaryExpanded,
+            Container(
+              key: const ValueKey<String>('place-detail-overview-panel'),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: BeenHereColors.outlineVariant.withValues(alpha: 0.6),
+                  ),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSummaryBody(),
+                  if (detail.vibes.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      key: const ValueKey<String>('place-detail-vibes'),
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final vibe in detail.vibes.take(4))
+                          PlaceDetailPill(
+                            label: vibe,
+                            foreground: BeenHereColors.onSurface,
+                            background: BeenHereColors.surfaceContainerLow,
+                            borderColor: BeenHereColors.outlineVariant,
+                            leading: PhosphorIcon(
+                              PhosphorIcons.sparkle(PhosphorIconsStyle.regular),
+                              size: 12,
+                              color: BeenHereColors.primary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1653,36 +1826,61 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
 
   Widget _buildAddressAndHours(PlaceDetailInfo detail, DateTime nowUtc) {
     final hoursSummary = detail.openingHoursSummary(nowUtc);
-    final isOpen = detail.isOpenAt(nowUtc);
+    final hourGroups = detail.groupedOpeningHours();
+    final place = widget.place;
+    final subline = [
+      detail.district,
+      place.cityName,
+    ].where((part) => part.trim().isNotEmpty).toSet().join(' · ');
+    final iconColor = BeenHereColors.primary;
     final rows = <Widget>[
       if (detail.address != null)
         Padding(
           key: const ValueKey<String>('place-detail-address'),
           padding: const EdgeInsets.all(14),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               PhosphorIcon(
                 PhosphorIcons.mapPin(PhosphorIconsStyle.fill),
                 size: 18,
-                color: BeenHereColors.primaryCompass,
+                color: iconColor,
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  detail.address!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: BeenHereColors.textPrimary,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      detail.address!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: BeenHereColors.onSurface,
+                      ),
+                    ),
+                    if (subline.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        subline,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: BeenHereColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
               Material(
-                color: BeenHereColors.surface,
+                color: BeenHereColors.surfaceContainerHigh,
                 shape: StadiumBorder(
-                  side: BorderSide(color: BeenHereColors.borderSubtle),
+                  side: BorderSide(color: BeenHereColors.outlineVariant),
                 ),
                 child: InkWell(
                   key: const ValueKey<String>('place-detail-open-map'),
@@ -1694,11 +1892,11 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                       vertical: 6,
                     ),
                     child: Text(
-                      'Harita',
+                      'Haritada Gör',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: BeenHereColors.textPrimary,
+                        color: BeenHereColors.onSurface,
                       ),
                     ),
                   ),
@@ -1708,63 +1906,127 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
           ),
         ),
       if (hoursSummary != null)
-        Padding(
+        Column(
           key: const ValueKey<String>('place-detail-opening-hours'),
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              PhosphorIcon(
-                PhosphorIcons.calendarBlank(PhosphorIconsStyle.regular),
-                size: 18,
-                color: BeenHereColors.primaryCompass,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  hoursSummary,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: BeenHereColors.textSecondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: const ValueKey<String>('place-detail-hours-toggle'),
+                onTap: hourGroups.isEmpty
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _hoursExpanded = !_hoursExpanded);
+                      },
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      PhosphorIcon(
+                        PhosphorIcons.calendarBlank(PhosphorIconsStyle.regular),
+                        size: 18,
+                        color: iconColor,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Çalışma Saatleri',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: BeenHereColors.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              hoursSummary,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: BeenHereColors.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (hourGroups.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        _chevron(_hoursExpanded),
+                      ],
+                    ],
                   ),
                 ),
               ),
-              if (isOpen != null) ...[
-                const SizedBox(width: 8),
+            ),
+            if (hourGroups.isNotEmpty)
+              _collapsible(
+                _hoursExpanded,
                 Container(
-                  key: const ValueKey<String>('place-detail-open-status'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
+                  key: const ValueKey<String>('place-detail-hours-panel'),
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
                   decoration: BoxDecoration(
-                    color: isOpen
-                        ? BeenHereColors.primaryCompass.withValues(alpha: 0.18)
-                        : const Color(0xD9690005),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    isOpen ? 'Açık' : 'Kapalı',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isOpen
-                          ? BeenHereColors.primaryCompass
-                          : const Color(0xFFFFB4AB),
+                    border: Border(
+                      top: BorderSide(
+                        color: BeenHereColors.outlineVariant.withValues(
+                          alpha: 0.6,
+                        ),
+                      ),
                     ),
                   ),
+                  child: Column(
+                    children: [
+                      for (int i = 0; i < hourGroups.length; i++)
+                        Padding(
+                          padding: EdgeInsets.only(top: i > 0 ? 6 : 0),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  hourGroups[i].days,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: BeenHereColors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(
+                                hourGroups[i].hours,
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: BeenHereColors.onSurface,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ],
-            ],
-          ),
+              ),
+          ],
         ),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: BeenHereColors.surface.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: BeenHereColors.borderSubtle),
+        color: BeenHereColors.surfaceContainer,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: BeenHereColors.outlineVariant),
       ),
       child: Column(
         children: [
@@ -1773,7 +2035,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
               Divider(
                 height: 1,
                 thickness: 1,
-                color: BeenHereColors.borderSubtle,
+                color: BeenHereColors.outlineVariant,
               ),
             rows[i],
           ],
@@ -1822,38 +2084,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                     children: [
                       _buildMetricsStrip(detail, nowUtc),
                       gap,
-                      Column(
-                        key: const ValueKey<String>(
-                          'place-detail-overview-card',
-                        ),
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _sectionTitle(
-                            'Mekan Özeti',
-                            icon: PhosphorIcons.sparkle(
-                              PhosphorIconsStyle.fill,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          _buildSummaryBody(),
-                          if (detail.vibes.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            Wrap(
-                              key: const ValueKey<String>('place-detail-vibes'),
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final vibe in detail.vibes.take(4))
-                                  PlaceDetailPill(
-                                    label: vibe,
-                                    background: BeenHereColors.surface,
-                                    borderColor: BeenHereColors.borderSubtle,
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
+                      _buildOverviewCard(detail),
                       if (photos.isNotEmpty) ...[gap, _buildPhotos(photos)],
                       if (detail.address != null ||
                           detail.weekdayDescriptions.isNotEmpty) ...[

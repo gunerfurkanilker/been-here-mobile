@@ -149,6 +149,28 @@ void main() {
     });
   });
 
+  test('groupedOpeningHours art arda aynı saatleri birleştirir', () {
+    const info = PlaceDetailInfo(
+      weekdayDescriptions: [
+        'Pazartesi: 10:00–20:00',
+        'Salı: 10:00–20:00',
+        'Çarşamba: 10:00–20:00',
+        'Perşembe: 10:00–20:00',
+        'Cuma: 10:00–20:00',
+        'Cumartesi: 10:00–21:00',
+        'Pazar: Kapalı',
+      ],
+    );
+    expect(
+      info.groupedOpeningHours().map((g) => '${g.days}|${g.hours}').toList(),
+      [
+        'Pazartesi – Cuma|10:00–20:00',
+        'Cumartesi|10:00–21:00',
+        'Pazar|Kapalı',
+      ],
+    );
+  });
+
   group('Mekan detay sheet', () {
     Future<RouteBuilderViewModel> pumpDeck(WidgetTester tester) async {
       tester.view.physicalSize = const Size(390, 844);
@@ -219,11 +241,41 @@ void main() {
             .first,
       );
       expect(find.text('Kohlmarkt 14, 1010 Wien'), findsOneWidget);
-      expect(find.text('Harita'), findsOneWidget);
+      expect(find.text('Haritada Gör'), findsOneWidget);
+      expect(find.text('Innere Stadt · Viyana'), findsOneWidget);
       expect(find.text('Her gün 10:00–19:00'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('place-detail-open-status')),
         findsOneWidget,
+      );
+
+      // Çalışma saatleri varsayılan kapalı; dokununca gruplanmış liste açılır.
+      expect(
+        find.byKey(const ValueKey('place-detail-hours-panel')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('place-detail-hours-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pazartesi – Pazar'), findsOneWidget);
+
+      // Mekan Özeti varsayılan açık; başlığa dokununca kapanır.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('place-detail-overview-toggle')),
+        -200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('swipe-card-back-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('place-detail-overview-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('place-detail-overview-panel')),
+        findsNothing,
       );
 
       await tester.tap(find.byKey(const ValueKey('place-detail-add-to-route')));
