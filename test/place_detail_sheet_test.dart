@@ -228,7 +228,11 @@ void main() {
       );
       expect(find.text('Mekan Özeti'), findsOneWidget);
       expect(find.text('Strudel & Pasta'), findsOneWidget);
-      expect(find.text('2 görsel'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('place-detail-photo-dots')),
+        findsOneWidget,
+      );
+      expect(find.text('Innere Stadt, Viyana · Avusturya'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('place-detail-opening-hours')),
@@ -340,7 +344,7 @@ void main() {
         'place-detail-rating',
         'place-detail-stat-closing',
         'place-detail-vibes',
-        'place-detail-photos',
+        'place-detail-photo-dots',
         'place-detail-traveler-tips',
         'place-detail-address',
         'place-detail-opening-hours',

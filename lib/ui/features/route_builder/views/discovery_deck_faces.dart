@@ -1056,6 +1056,8 @@ class DiscoveryDeckBackFace extends StatefulWidget {
 class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
   bool _summaryExpanded = true;
   bool _hoursExpanded = false;
+  PageController _heroController = PageController();
+  int _photoIndex = 0;
 
   @override
   void initState() {
@@ -1064,11 +1066,20 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
   }
 
   @override
+  void dispose() {
+    _heroController.dispose();
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant DiscoveryDeckBackFace oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.place.id != widget.place.id) {
       _summaryExpanded = true;
       _hoursExpanded = false;
+      _photoIndex = 0;
+      _heroController.dispose();
+      _heroController = PageController();
       _loadOverview();
     }
   }
@@ -1357,47 +1368,105 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     );
   }
 
-  Widget _buildHeader(PlaceDetailInfo detail) {
+  /// Tasarımdaki büyük kapak alanı: kaydırılabilir fotoğraf galerisi,
+  /// sağ üstte çevirme butonu, altta kategori/puan, nokta göstergesi,
+  /// mekan adı ve konum satırı.
+  Widget _buildHeader(PlaceDetailInfo detail, List<PlaceGalleryPhoto> photos) {
     final place = widget.place;
     final bg = BeenHereColors.background;
     final isDark = BeenHereThemeController.instance.isDark;
+    final area = [
+      detail.district,
+      place.cityName,
+    ].where((p) => p.trim().isNotEmpty).toSet().join(', ');
+    final location = [
+      area,
+      place.countryName,
+    ].where((p) => p.trim().isNotEmpty).join(' · ');
+    final textColor = BeenHereColors.onSurface;
+
     return SizedBox(
-      height: 112,
+      key: const ValueKey<String>('place-detail-hero'),
+      height: 224,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          _placePhoto(_firstPhoto(place)),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                // Açık temada fotoğraf zemin rengiyle yıkanır ki koyu başlık
-                // metni okunsun; koyu temada tasarımdaki karartma kullanılır.
-                colors: isDark
-                    ? [
-                        _scrim.withValues(alpha: 0.6),
-                        _scrim.withValues(alpha: 0.4),
-                        bg,
-                      ]
-                    : [
-                        bg.withValues(alpha: 0.35),
-                        bg.withValues(alpha: 0.7),
-                        bg,
-                      ],
+          if (photos.length > 1)
+            PageView.builder(
+              key: const ValueKey<String>('place-detail-hero-pager'),
+              controller: _heroController,
+              itemCount: photos.length,
+              onPageChanged: (index) => setState(() => _photoIndex = index),
+              itemBuilder: (_, index) => _placePhoto(photos[index].url),
+            )
+          else
+            _placePhoto(photos.isNotEmpty ? photos.first.url : null),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0, 0.45, 1],
+                  // Açık temada fotoğraf zemin rengiyle yıkanır ki koyu metin
+                  // okunsun; koyu temada tasarımdaki karartma kullanılır.
+                  colors: isDark
+                      ? [
+                          _scrim.withValues(alpha: 0.65),
+                          _scrim.withValues(alpha: 0.2),
+                          bg,
+                        ]
+                      : [
+                          bg.withValues(alpha: 0.25),
+                          bg.withValues(alpha: 0.35),
+                          bg,
+                        ],
+                ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 16, 8),
-            child: Row(
+          Positioned(
+            top: 14,
+            right: 16,
+            child: Semantics(
+              button: true,
+              label: 'Kartın ön yüzüne dön',
+              child: Material(
+                color: isDark ? _glassFill : bg.withValues(alpha: 0.9),
+                shape: CircleBorder(
+                  side: BorderSide(color: textColor.withValues(alpha: 0.15)),
+                ),
+                child: InkWell(
+                  key: const ValueKey<String>('swipe-card-flip-to-front'),
+                  customBorder: const CircleBorder(),
+                  onTap: widget.onFlipToFront,
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Center(
+                      child: PhosphorIcon(
+                        PhosphorIcons.arrowsClockwise(PhosphorIconsStyle.bold),
+                        size: 17,
+                        color: textColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 12,
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
                         spacing: 6,
                         runSpacing: 6,
                         children: [
@@ -1411,7 +1480,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: BeenHereColors.textPrimary,
+                                  color: textColor,
                                 ),
                               ),
                             ),
@@ -1434,7 +1503,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
-                                      color: BeenHereColors.textPrimary,
+                                      color: textColor,
                                       fontFeatures: const [
                                         FontFeature.tabularFigures(),
                                       ],
@@ -1445,72 +1514,64 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        place.name,
-                        key: const ValueKey<String>('swipe-card-back-title'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w700,
-                          color: BeenHereColors.textPrimary,
-                        ),
+                    ),
+                    if (photos.length > 1) ...[
+                      const SizedBox(width: 8),
+                      Row(
+                        key: const ValueKey<String>('place-detail-photo-dots'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (int i = 0; i < photos.length && i < 8; i++)
+                            GestureDetector(
+                              onTap: () => _heroController.animateToPage(
+                                i,
+                                duration: const Duration(milliseconds: 260),
+                                curve: Curves.easeOut,
+                              ),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                margin: const EdgeInsets.only(left: 6),
+                                width: i == _photoIndex ? 16 : 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  color: i == _photoIndex
+                                      ? BeenHereColors.primary
+                                      : textColor.withValues(alpha: 0.4),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  place.name,
+                  key: const ValueKey<String>('swipe-card-back-title'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 24,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    color: textColor,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Semantics(
-                  button: true,
-                  label: 'Kartın ön yüzüne dön',
-                  child: Material(
-                    color: isDark ? _glassFill : bg.withValues(alpha: 0.9),
-                    shape: StadiumBorder(
-                      side: BorderSide(
-                        color: BeenHereColors.primaryCompass.withValues(
-                          alpha: 0.5,
-                        ),
-                      ),
-                    ),
-                    child: InkWell(
-                      key: const ValueKey<String>('swipe-card-flip-to-front'),
-                      customBorder: const StadiumBorder(),
-                      onTap: widget.onFlipToFront,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            PhosphorIcon(
-                              PhosphorIcons.arrowsClockwise(
-                                PhosphorIconsStyle.bold,
-                              ),
-                              size: 14,
-                              color: isDark
-                                  ? BeenHereColors.primaryCompass
-                                  : BeenHereColors.verifiedEmerald,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              'Ön Yüz',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: isDark
-                                    ? BeenHereColors.primaryCompass
-                                    : BeenHereColors.verifiedEmerald,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                if (location.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    location,
+                    key: const ValueKey<String>('place-detail-hero-location'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: textColor.withValues(alpha: 0.85),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -1758,69 +1819,6 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _sectionTitle(
-    String title, {
-    PhosphorIconData? icon,
-    Widget? trailing,
-  }) {
-    return Row(
-      children: [
-        if (icon != null) ...[
-          PhosphorIcon(icon, size: 16, color: BeenHereColors.primaryCompass),
-          const SizedBox(width: 6),
-        ],
-        Expanded(
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: BeenHereColors.textPrimary,
-            ),
-          ),
-        ),
-        ?trailing,
-      ],
-    );
-  }
-
-  Widget _buildPhotos(List<PlaceGalleryPhoto> photos) {
-    return Column(
-      key: const ValueKey<String>('place-detail-photos'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _sectionTitle(
-          'Fotoğraflar',
-          trailing: Text(
-            '${photos.length} görsel',
-            style: TextStyle(fontSize: 12, color: BeenHereColors.textSecondary),
-          ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 96,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: photos.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              return Container(
-                width: 128,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: BeenHereColors.borderSubtle),
-                ),
-                child: _placePhoto(photos[index].url),
-              );
-            },
-          ),
-        ),
-      ],
     );
   }
 
@@ -2073,24 +2071,31 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildHeader(detail),
               Expanded(
                 child: SingleChildScrollView(
                   key: const ValueKey<String>('swipe-card-back-scroll'),
                   physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildMetricsStrip(detail, nowUtc),
-                      gap,
-                      _buildOverviewCard(detail),
-                      if (photos.isNotEmpty) ...[gap, _buildPhotos(photos)],
-                      if (detail.address != null ||
-                          detail.weekdayDescriptions.isNotEmpty) ...[
-                        gap,
-                        _buildAddressAndHours(detail, nowUtc),
-                      ],
+                      // Kapak alanı tasarımdaki gibi içerikle birlikte kayar.
+                      _buildHeader(detail, photos),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildMetricsStrip(detail, nowUtc),
+                            gap,
+                            _buildOverviewCard(detail),
+                            if (detail.address != null ||
+                                detail.weekdayDescriptions.isNotEmpty) ...[
+                              gap,
+                              _buildAddressAndHours(detail, nowUtc),
+                            ],
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
