@@ -414,6 +414,35 @@ class RouteBuilderViewModel extends ChangeNotifier
     return requestFuture;
   }
 
+  // Kart arka yüzü kapak galerisi (`GET /places/:id/gallery`) önbelleği.
+  final Map<String, List<PlaceGalleryPhoto>> _galleryCache =
+      <String, List<PlaceGalleryPhoto>>{};
+  final Set<String> _inFlightGalleryPlaceIds = <String>{};
+
+  /// Backend'den tamamlanmış galeri geldiyse onu döndürür.
+  List<PlaceGalleryPhoto>? galleryForPlace(String placeId) =>
+      _galleryCache[placeId.trim()];
+
+  /// Kart çevrilince bir kez çağrılır; hata sessizce yutulur (mevcut
+  /// fotoğraflar gösterilmeye devam eder).
+  Future<void> loadPlaceGallery(String placeId) async {
+    final api = _placesApiService;
+    final key = placeId.trim();
+    if (api == null || key.isEmpty) return;
+    if (_galleryCache.containsKey(key) || !_inFlightGalleryPlaceIds.add(key)) {
+      return;
+    }
+    try {
+      final photos = await api.fetchPlaceGallery(key);
+      _galleryCache[key] = photos;
+      if (!_isDisposed) notifyListeners();
+    } catch (_) {
+      // Galeri tamamlanamazsa kart mevcut fotoğraflarla kalır.
+    } finally {
+      _inFlightGalleryPlaceIds.remove(key);
+    }
+  }
+
   void _handleGeographyStoreChanged() {
     _invalidateCatalogCache();
     _syncRecommendedHemisphere();

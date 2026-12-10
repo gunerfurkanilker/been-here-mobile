@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:been_here_mobile/data/services/been_here_api_client.dart';
+import 'package:been_here_mobile/data/services/places_api_service.dart';
 import 'package:been_here_mobile/data/services/routes_api_service.dart';
 import 'package:been_here_mobile/ui/core/theme/been_here_theme.dart';
 import 'package:been_here_mobile/ui/features/route_builder/view_models/route_builder_view_model.dart';
@@ -291,6 +292,97 @@ void main() {
       expect(vm.selectedDeckPlaces.map((p) => p.id), ['place-demel']);
       expect(vm.currentDeckPlace?.id, 'place-demel-2');
     });
+
+    testWidgets(
+      'tek fotoğraflı mekanda kart çevrilince galeri backendden tamamlanır; Gezgin Notları görünür',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        final galleryCalls = <String>[];
+        final placesClient = MockClient((request) async {
+          if (request.url.path == '/places/place-demel/gallery') {
+            galleryCalls.add(request.url.path);
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'success': true,
+                  'data': {
+                    'photo_urls': [
+                      'https://cdn.beenhere.test/g1.jpg',
+                      'https://cdn.beenhere.test/g2.jpg',
+                      'https://cdn.beenhere.test/g3.jpg',
+                    ],
+                    'media_gallery': <dynamic>[],
+                  },
+                }),
+              ),
+              200,
+              headers: const {
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
+          }
+          return http.Response('{}', 404);
+        });
+        final json = demelPlaceJson()
+          ..['media_gallery'] = [
+            {'url': 'https://cdn.beenhere.test/g1.jpg'},
+          ];
+        final vm = RouteBuilderViewModel(
+          routesApiService: _deckApi([json]),
+          placesApiService: PlacesApiService(
+            apiClient: BeenHereApiClient(
+              baseUrl: 'https://api.beenhere.test',
+              client: placesClient,
+            ),
+          ),
+        );
+        final tr = RouteBuilderViewModel.findStaticCountryByCode('TR')!;
+        vm.toggleCitySelection(tr.cities.first);
+        vm.enterRouteCreationFlow();
+        vm.openOriginalRouteSwipeDeck();
+        await vm.loadSwipeDeckPlaces();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BeenHereTheme.darkTheme,
+            home: Scaffold(
+              body: ListenableBuilder(
+                listenable: vm,
+                builder: (_, _) => RouteSwipeDeckScreen(viewModel: vm),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('place-detail-photo-dots')),
+          findsNothing,
+        );
+        await openSheet(tester);
+
+        expect(galleryCalls, ['/places/place-demel/gallery']);
+        expect(vm.galleryForPlace('place-demel'), hasLength(3));
+        expect(
+          find.byKey(const ValueKey('place-detail-photo-dots')),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('place-detail-traveler-notes')),
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byKey(const ValueKey('swipe-card-back-scroll')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(find.text('Gezgin Notları'), findsOneWidget);
+        expect(find.text('3 not'), findsOneWidget);
+        expect(find.text('Selin K.'), findsOneWidget);
+      },
+    );
 
     testWidgets('Pas Geç kartı atlar ve seçime eklemez', (tester) async {
       final vm = await pumpDeck(tester);

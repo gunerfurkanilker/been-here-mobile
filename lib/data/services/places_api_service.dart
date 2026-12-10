@@ -1,4 +1,5 @@
 import '../../domain/models/place_discovery_models.dart';
+import '../../domain/models/place_detail_info.dart';
 import 'been_here_api_client.dart';
 
 /// Backend `PlacesController` (`/places/*`) ile iletişim kuran HTTP servis katmanı.
@@ -339,6 +340,17 @@ class PlacesApiService {
     return PlaceAiOverview.fromJson(
       _requireMap(payload, '/places/$encodedId/ai-overview'),
     );
+  }
+
+  /// 16) `GET /places/:id/gallery` — kart arka yüzü kapak galerisi.
+  /// Backend, mekanın 3'ten az fotoğrafı varsa Google ham verisindeki ek
+  /// fotoğrafları çözüp kaydeder.
+  Future<List<PlaceGalleryPhoto>> fetchPlaceGallery(String placeId) async {
+    final encodedId = Uri.encodeComponent(placeId.trim());
+    final payload = await apiClient.get('/places/$encodedId/gallery');
+    return PlaceDetailInfo.fromJson(
+      _requireMap(payload, '/places/$encodedId/gallery'),
+    ).gallery;
   }
 
   Map<String, dynamic> _requireMap(dynamic payload, String path) {
