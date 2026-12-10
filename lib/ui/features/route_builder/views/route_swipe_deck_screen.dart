@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -699,21 +698,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   /// Eşik geçilmeden bırakıldığında kartın yumuşakça tam ekrana geri açılma süresi.
   static const Duration genieSnapBackDuration = Duration(milliseconds: 200);
 
-  /// Dikey kaydırma (sonraya bırak / önceki mekana dön) mesafe eşiği (px).
-  static const double verticalSwipeTriggerThreshold = 58.0;
-
-  /// Dikey hızlı fırlatma hız eşiği (px/sn).
-  static const double verticalSwipeVelocityThreshold = 380.0;
-
-  /// Dikey geçiş çıkış animasyon süresi.
-  static const Duration verticalSlideOutDuration = Duration(milliseconds: 165);
-
-  /// Dikey eşik altı geri dönüş animasyon süresi.
-  static const Duration verticalSnapBackDuration = Duration(milliseconds: 180);
-
-  /// Masaüstü / trackpad tekerlek scroll debounce süresi.
-  static const Duration pointerScrollDebounce = Duration(milliseconds: 340);
-
   /// Liste sonuna gelinip kategorize edilmemiş mekanlara dönüldüğünde gösterilen
   /// üst mikro bildirim hapının görünürlük süresi.
   static const Duration loopNoticeDisplayDuration = Duration(milliseconds: 2000);
@@ -723,31 +707,17 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   int _animDirection = 0;
   String? _lastRenderedPlaceId;
 
-  bool _isDraggingVertically = false;
-  bool _isAnimatingVerticalOut = false;
-  bool _isAnimatingVerticalSnapBack = false;
-  int _verticalSlideDirection = 0; // -1: yukarı (sonraki), +1: aşağı (önceki)
-  double _verticalAnimStartDy = 0.0;
-  double _verticalAnimTargetDy = 0.0;
-  bool _isPointerScrollDebounced = false;
-  Timer? _pointerScrollDebounceTimer;
   Timer? _loopNoticeTimer;
 
   /// Sürükleme ve Genie animasyonlarında `setState()` tetiklemeden 60fps
   /// GPU güncellemeleri yayınlayan hafif durum bildirici.
   late final ValueNotifier<SwipeDragSnapshot> _genieDragNotifier;
 
-  /// Dikey scroll / kaydırma (sonraya bırakma) ofsetini `setState()` olmadan
-  /// 60fps yayınlayan hafif bildirici.
-  late final ValueNotifier<double> _verticalDragOffsetNotifier;
-
   /// Liste sonundan başa sarıldığında üst ortadaki mikro bildirim görünürlüğü.
   late final ValueNotifier<bool> _showLoopNoticeNotifier;
 
   late final AnimationController _swipeOutController;
   late final AnimationController _snapBackController;
-  late final AnimationController _verticalSlideOutController;
-  late final AnimationController _verticalSnapBackController;
   late final AnimationController _incomingCardOpacityController;
   late final Animation<double> _incomingCardOpacity;
   late final AnimationController _flipController;
@@ -756,15 +726,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   bool _isBatchOverlayOpen = false;
   bool _batchShowsSelected = true;
 
-  bool get _isHorizontalInteractionActive =>
-      _genieDragNotifier.value.isSwiping || _dragOffsetDx.abs() > 2.0;
-
-  bool get _isVerticalInteractionActive =>
-      _isDraggingVertically ||
-      _isAnimatingVerticalOut ||
-      _isAnimatingVerticalSnapBack ||
-      _verticalDragOffsetNotifier.value.abs() > 1.0;
-
   @override
   void initState() {
     super.initState();
@@ -772,7 +733,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     _genieDragNotifier = ValueNotifier<SwipeDragSnapshot>(
       SwipeDragSnapshot.idle,
     );
-    _verticalDragOffsetNotifier = ValueNotifier<double>(0.0);
     _showLoopNoticeNotifier = ValueNotifier<bool>(false);
 
     _swipeOutController = AnimationController(
@@ -786,18 +746,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       duration: genieSnapBackDuration,
     )..addListener(_onSnapBackTick)
      ..addStatusListener(_onSnapBackStatusChanged);
-
-    _verticalSlideOutController = AnimationController(
-      vsync: this,
-      duration: verticalSlideOutDuration,
-    )..addListener(_onVerticalSlideOutTick)
-     ..addStatusListener(_onVerticalSlideOutStatusChanged);
-
-    _verticalSnapBackController = AnimationController(
-      vsync: this,
-      duration: verticalSnapBackDuration,
-    )..addListener(_onVerticalSnapBackTick)
-     ..addStatusListener(_onVerticalSnapBackStatusChanged);
 
     // İlk açılışta kart doğrudan 1.0 opasitede görünür;
     // sonraki mekana geçişlerde 0.0 -> 1.0 animasyonu çalışır.
@@ -838,15 +786,11 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   @override
   void dispose() {
     widget.viewModel.removeListener(_onViewModelChanged);
-    _pointerScrollDebounceTimer?.cancel();
     _loopNoticeTimer?.cancel();
     _genieDragNotifier.dispose();
-    _verticalDragOffsetNotifier.dispose();
     _showLoopNoticeNotifier.dispose();
     _swipeOutController.dispose();
     _snapBackController.dispose();
-    _verticalSlideOutController.dispose();
-    _verticalSnapBackController.dispose();
     _incomingCardOpacityController.dispose();
     _flipController.dispose();
     super.dispose();
@@ -875,11 +819,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         _dragOffsetDx = 0.0;
         _animDirection = 0;
         _genieDragNotifier.value = SwipeDragSnapshot.idle;
-      }
-      if (_isAnimatingVerticalSnapBack) {
-        _verticalSnapBackController.stop();
-        _isAnimatingVerticalSnapBack = false;
-        _verticalDragOffsetNotifier.value = 0.0;
       }
       if (nextId != null) {
         _incomingCardOpacityController.forward(from: 0.0);
@@ -940,71 +879,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     _genieDragNotifier.value = SwipeDragSnapshot.idle;
   }
 
-  void _onVerticalSlideOutTick() {
-    if (!mounted || !_isAnimatingVerticalOut) return;
-    final double t = Curves.easeInCubic.transform(
-      _verticalSlideOutController.value,
-    );
-    _verticalDragOffsetNotifier.value =
-        _verticalAnimStartDy + (_verticalAnimTargetDy - _verticalAnimStartDy) * t;
-  }
-
-  void _onVerticalSlideOutStatusChanged(AnimationStatus status) {
-    if (status != AnimationStatus.completed || !mounted) return;
-    final int dir = _verticalSlideDirection;
-    _isAnimatingVerticalOut = false;
-    _verticalSlideDirection = 0;
-    _verticalDragOffsetNotifier.value = 0.0;
-
-    if (dir < 0) {
-      final bool wrapped = widget.viewModel.moveToNextDeckPlace();
-      if (wrapped) {
-        _triggerLoopNotice();
-      }
-    } else if (dir > 0) {
-      widget.viewModel.moveToPreviousDeckPlace();
-    }
-  }
-
-  void _onVerticalSnapBackTick() {
-    if (!mounted || !_isAnimatingVerticalSnapBack) return;
-    final double t = Curves.easeOutCubic.transform(
-      _verticalSnapBackController.value,
-    );
-    _verticalDragOffsetNotifier.value = _verticalAnimStartDy * (1.0 - t);
-  }
-
-  void _onVerticalSnapBackStatusChanged(AnimationStatus status) {
-    if (status != AnimationStatus.completed || !mounted) return;
-    _isAnimatingVerticalSnapBack = false;
-    _verticalDragOffsetNotifier.value = 0.0;
-  }
-
-  void _startVerticalSlideOut({required bool moveToNext}) {
-    if (_isAnimatingVerticalSnapBack) {
-      _verticalSnapBackController.stop();
-      _isAnimatingVerticalSnapBack = false;
-    }
-    _isDraggingVertically = false;
-    _isAnimatingVerticalOut = true;
-    _verticalSlideDirection = moveToNext ? -1 : 1;
-    _verticalAnimStartDy = _verticalDragOffsetNotifier.value;
-    _verticalAnimTargetDy = moveToNext ? -460.0 : 460.0;
-    _verticalSlideOutController.forward(from: 0.0);
-  }
-
-  void _startVerticalSnapBack() {
-    final double currentDy = _verticalDragOffsetNotifier.value;
-    if (currentDy.abs() <= 0.5) {
-      _verticalDragOffsetNotifier.value = 0.0;
-      _isAnimatingVerticalSnapBack = false;
-      return;
-    }
-    _isAnimatingVerticalSnapBack = true;
-    _verticalAnimStartDy = currentDy;
-    _verticalSnapBackController.forward(from: 0.0);
-  }
-
   void _startSwipeOutAnimation({required bool isRight}) {
     final SwipeDragSnapshot current = _genieDragNotifier.value;
     if (current.isAnimatingSnapBack) {
@@ -1042,8 +916,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
 
   void _handleHorizontalDragUpdate(DragUpdateDetails details) {
     final SwipeDragSnapshot current = _genieDragNotifier.value;
-    if (_isVerticalInteractionActive ||
-        current.isAnimatingSwipeOut ||
+    if (current.isAnimatingSwipeOut ||
         widget.viewModel.currentDeckPlace == null) {
       return;
     }
@@ -1069,8 +942,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   }
 
   void _handleHorizontalDragEnd(DragEndDetails details) {
-    if (_isVerticalInteractionActive ||
-        _genieDragNotifier.value.isAnimatingSwipeOut) {
+    if (_genieDragNotifier.value.isAnimatingSwipeOut) {
       return;
     }
     if (widget.viewModel.currentDeckPlace == null) {
@@ -1093,97 +965,10 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   }
 
   void _handleHorizontalDragCancel() {
-    if (_isVerticalInteractionActive ||
-        _genieDragNotifier.value.isAnimatingSwipeOut) {
+    if (_genieDragNotifier.value.isAnimatingSwipeOut) {
       return;
     }
     _startSnapBackAnimation();
-  }
-
-  void _handleVerticalDragStart(DragStartDetails details) {
-    if (_isHorizontalInteractionActive ||
-        _isAnimatingVerticalOut ||
-        widget.viewModel.currentDeckPlace == null) {
-      return;
-    }
-    if (_isAnimatingVerticalSnapBack) {
-      _verticalSnapBackController.stop();
-      _isAnimatingVerticalSnapBack = false;
-    }
-    _isDraggingVertically = true;
-  }
-
-  void _handleVerticalDragUpdate(DragUpdateDetails details) {
-    if (_isHorizontalInteractionActive ||
-        _isAnimatingVerticalOut ||
-        widget.viewModel.currentDeckPlace == null) {
-      return;
-    }
-    if (_isAnimatingVerticalSnapBack) {
-      _verticalSnapBackController.stop();
-      _isAnimatingVerticalSnapBack = false;
-    }
-    _isDraggingVertically = true;
-
-    final double deltaDy = widget.viewModel.hasMultipleRemainingDeckPlaces
-        ? details.delta.dy
-        : details.delta.dy * 0.22;
-    _verticalDragOffsetNotifier.value =
-        (_verticalDragOffsetNotifier.value + deltaDy).clamp(-420.0, 420.0);
-  }
-
-  void _handleVerticalDragEnd(DragEndDetails details) {
-    _isDraggingVertically = false;
-    if (_isHorizontalInteractionActive || _isAnimatingVerticalOut) return;
-    if (widget.viewModel.currentDeckPlace == null ||
-        !widget.viewModel.hasMultipleRemainingDeckPlaces) {
-      _startVerticalSnapBack();
-      return;
-    }
-
-    final double dy = _verticalDragOffsetNotifier.value;
-    final double velocity = details.primaryVelocity ?? 0.0;
-    final bool triggeredUp = dy <= -verticalSwipeTriggerThreshold ||
-        velocity < -verticalSwipeVelocityThreshold;
-    final bool triggeredDown = dy >= verticalSwipeTriggerThreshold ||
-        velocity > verticalSwipeVelocityThreshold;
-
-    if (triggeredUp) {
-      HapticFeedback.selectionClick();
-      _startVerticalSlideOut(moveToNext: true);
-    } else if (triggeredDown) {
-      HapticFeedback.selectionClick();
-      _startVerticalSlideOut(moveToNext: false);
-    } else {
-      _startVerticalSnapBack();
-    }
-  }
-
-  void _handleVerticalDragCancel() {
-    _isDraggingVertically = false;
-    if (_isAnimatingVerticalOut) return;
-    _startVerticalSnapBack();
-  }
-
-  void _handlePointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
-    if (_isHorizontalInteractionActive ||
-        _isVerticalInteractionActive ||
-        _isPointerScrollDebounced ||
-        !widget.viewModel.hasMultipleRemainingDeckPlaces) {
-      return;
-    }
-    final double scrollDy = event.scrollDelta.dy;
-    if (scrollDy.abs() <= 24.0) return;
-
-    _isPointerScrollDebounced = true;
-    _pointerScrollDebounceTimer?.cancel();
-    _pointerScrollDebounceTimer = Timer(pointerScrollDebounce, () {
-      _isPointerScrollDebounced = false;
-    });
-
-    HapticFeedback.selectionClick();
-    _startVerticalSlideOut(moveToNext: scrollDy > 0);
   }
 
   double _flipDragDx = 0.0;
@@ -1200,8 +985,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final double dx = _flipDragDx;
     final double velocity = details.primaryVelocity ?? 0.0;
     _flipDragDx = 0.0;
-    if (_isVerticalInteractionActive ||
-        _genieDragNotifier.value.isAnimatingSwipeOut) {
+    if (_genieDragNotifier.value.isAnimatingSwipeOut) {
       return;
     }
     final bool triggered = dx.abs() > flipSwipeThreshold ||
@@ -1830,9 +1614,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     return _flipFromAngle + (_flipToAngle - _flipFromAngle) * t;
   }
 
-  /// Kartın (animasyon bittiğinde) arka yüzde olup olmadığı.
-  bool get _isShowingBack => (_flipToAngle / math.pi).round().isOdd;
-
   void _flipBy(int direction) {
     if (_flipController.isAnimating ||
         widget.viewModel.currentDeckPlace == null) {
@@ -1860,9 +1641,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
 
   bool get _isBusy {
     final SwipeDragSnapshot current = _genieDragNotifier.value;
-    return current.isAnimatingSwipeOut ||
-        _flipController.isAnimating ||
-        _isVerticalInteractionActive;
+    return current.isAnimatingSwipeOut || _flipController.isAnimating;
   }
 
   /// Pas Geç / Rotaya Ekle: kart, elle kaydırmadaki kapı animasyonuyla atılır.
@@ -1988,84 +1767,48 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     );
 
     final bool flipMode = horizontalSwipeFlipsCard;
-    final bool verticalEnabled = !_isShowingBack;
 
     final Widget cardStage = FadeTransition(
       key: const ValueKey<String>('swipe-deck-card-fade'),
       opacity: _incomingCardOpacity,
-      child: Listener(
-        onPointerSignal: _handlePointerSignal,
-        child: GestureDetector(
-          key: const ValueKey<String>('swipe-deck-stage-card'),
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: flipMode ? _handleFlipDragStart : null,
-          onHorizontalDragUpdate:
-              flipMode ? _handleFlipDragUpdate : _handleHorizontalDragUpdate,
-          onHorizontalDragEnd:
-              flipMode ? _handleFlipDragEnd : _handleHorizontalDragEnd,
-          onHorizontalDragCancel:
-              flipMode ? _handleFlipDragCancel : _handleHorizontalDragCancel,
-          onVerticalDragStart:
-              verticalEnabled ? _handleVerticalDragStart : null,
-          onVerticalDragUpdate:
-              verticalEnabled ? _handleVerticalDragUpdate : null,
-          onVerticalDragEnd: verticalEnabled ? _handleVerticalDragEnd : null,
-          onVerticalDragCancel:
-              verticalEnabled ? _handleVerticalDragCancel : null,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _verticalDragOffsetNotifier,
-            child: LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
-                final Size stageSize = constraints.biggest;
-                return ValueListenableBuilder<SwipeDragSnapshot>(
-                  valueListenable: _genieDragNotifier,
-                  child: RepaintBoundary(child: flippingCard),
-                  builder: (
-                    BuildContext context,
-                    SwipeDragSnapshot drag,
-                    Widget? child,
-                  ) {
-                    final double p = drag.progress;
-                    final double exitOpacity = p > 0.86
-                        ? (1.0 - ((p - 0.86) / 0.14)).clamp(0.0, 1.0)
-                        : 1.0;
-                    return Opacity(
-                      opacity: exitOpacity,
-                      child: DoorSwingCard(
-                        key: const ValueKey<String>('swipe-deck-door-swing'),
-                        size: stageSize,
-                        progress: p,
-                        direction: drag.direction,
-                        child: child!,
-                      ),
-                    );
-                  },
+      child: GestureDetector(
+        key: const ValueKey<String>('swipe-deck-stage-card'),
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: flipMode ? _handleFlipDragStart : null,
+        onHorizontalDragUpdate:
+            flipMode ? _handleFlipDragUpdate : _handleHorizontalDragUpdate,
+        onHorizontalDragEnd:
+            flipMode ? _handleFlipDragEnd : _handleHorizontalDragEnd,
+        onHorizontalDragCancel:
+            flipMode ? _handleFlipDragCancel : _handleHorizontalDragCancel,
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final Size stageSize = constraints.biggest;
+            return ValueListenableBuilder<SwipeDragSnapshot>(
+              valueListenable: _genieDragNotifier,
+              child: RepaintBoundary(child: flippingCard),
+              builder: (
+                BuildContext context,
+                SwipeDragSnapshot drag,
+                Widget? child,
+              ) {
+                final double p = drag.progress;
+                final double exitOpacity = p > 0.86
+                    ? (1.0 - ((p - 0.86) / 0.14)).clamp(0.0, 1.0)
+                    : 1.0;
+                return Opacity(
+                  opacity: exitOpacity,
+                  child: DoorSwingCard(
+                    key: const ValueKey<String>('swipe-deck-door-swing'),
+                    size: stageSize,
+                    progress: p,
+                    direction: drag.direction,
+                    child: child!,
+                  ),
                 );
               },
-            ),
-            builder: (BuildContext context, double dy, Widget? child) {
-              final double verticalProgress =
-                  (dy.abs() / 360.0).clamp(0.0, 1.0);
-              final double opacity = dy.abs() <= 0.1
-                  ? 1.0
-                  : (1.0 - verticalProgress * 0.65).clamp(0.2, 1.0);
-              final double scale =
-                  dy.abs() <= 0.1 ? 1.0 : (1.0 - verticalProgress * 0.04);
-              return Opacity(
-                opacity: opacity,
-                child: Transform.scale(
-                  scale: scale,
-                  child: Transform.translate(
-                    key: const ValueKey<String>(
-                      'swipe-deck-vertical-translate',
-                    ),
-                    offset: Offset(0.0, dy),
-                    child: child,
-                  ),
-                ),
-              );
-            },
-          ),
+            );
+          },
         ),
       ),
     );
