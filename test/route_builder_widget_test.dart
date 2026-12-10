@@ -2893,7 +2893,7 @@ void main() {
     );
 
     testWidgets(
-      'Swipe & Pick (Flip-to-Detail): yatay kaydırma ve isme dokunma kartı çevirir, arka yüzde dikey kaydırma kapalıdır, Pas Geç / Rotaya Ekle kartı animasyonsuz atar, sıradaki mekan ease-in ile gelir',
+      'Swipe & Pick (Flip-to-Detail): yatay kaydırma ve isme dokunma kartı çevirir, arka yüzde dikey kaydırma kapalıdır, Pas Geç / Rotaya Ekle 0.7 sn glow (primary / kırmızı) sonrası kartı atar, sıradaki mekan ease-in ile gelir',
       (WidgetTester tester) async {
         final viewModel = RouteBuilderViewModel();
         viewModel.toggleCountrySelection(findCountryByCode('GB'));
@@ -2983,9 +2983,37 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('place-detail-add-to-route')),
         );
-        // Kapı / çıkış animasyonu yok: mekan anında değişir
-        expect(viewModel.selectedDeckPlaces.single.name, 'Big Ben');
+        final glowFinder = find.byKey(
+          const ValueKey<String>('swipe-deck-commit-glow'),
+        );
+        Color glowColor() => (tester
+                .widget<DecoratedBox>(
+                  find.descendant(
+                    of: glowFinder,
+                    matching: find.byType(DecoratedBox),
+                  ),
+                )
+                .decoration as BoxDecoration)
+            .border!
+            .top
+            .color
+            .withValues(alpha: 1.0);
+        // 0.7 sn boyunca kart yerinde kalır ve primary glow ile kaplanır
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(viewModel.selectedDeckPlaces, isEmpty);
+        expect(glowFinder, findsOneWidget);
+        expect(glowColor(), BeenHereDarkColors.primary);
+        // Glow sürerken başka bir buton yok sayılır
+        await tester.tap(
+          find.byKey(const ValueKey<String>('place-detail-add-to-route')),
+        );
+        await tester.pump(const Duration(milliseconds: 360));
+        // Glow bitti: mekan eklendi, kapı / çıkış animasyonu yok
+        expect(viewModel.selectedDeckPlaces.single.name, 'Big Ben');
+        expect(viewModel.dismissedDeckPlaces, isEmpty);
+        await tester.pump();
+        expect(glowFinder, findsNothing);
         expect(find.text('Tower Bridge'), findsOneWidget);
         expect(find.text('Big Ben'), findsNothing);
         // Sıradaki kart ease-in ile belirir: başta yavaş, sonda hızlı
@@ -3002,8 +3030,12 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('swipe-card-skip-button')),
         );
-        expect(viewModel.dismissedDeckPlaces.single.name, 'Tower Bridge');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(viewModel.dismissedDeckPlaces, isEmpty);
+        expect(glowColor(), const Color(0xFFEF4444));
         await tester.pumpAndSettle();
+        expect(viewModel.dismissedDeckPlaces.single.name, 'Tower Bridge');
 
         // 7. Kategori hapı seçimi VM'ye yansır
         await tester.tap(
