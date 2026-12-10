@@ -2969,7 +2969,12 @@ void main() {
         expect(viewModel.currentDeckIndex, indexBefore);
         expect(backFaceFinder, findsOneWidget);
 
-        // 4. "Ön Yüz" ile geri döner
+        // 4. "Ön Yüz" ile geri döner (kapak alanı içerikle kaydığı için
+        // önce yukarı dönülür)
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('swipe-card-flip-to-front')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('swipe-card-flip-to-front')),
         );
@@ -10571,6 +10576,8 @@ void main() {
         expect(find.text('Tekrar Dene'), findsOneWidget);
 
         // 2. Tekrar Dene -> AI Bakışı başarıyla gelir, short_summary ve retry çubuğu yerini AI Bakışına bırakır!
+        await tester.ensureVisible(retryFinder);
+        await tester.pumpAndSettle();
         await tester.tap(retryFinder);
         await tester.pumpAndSettle();
 
