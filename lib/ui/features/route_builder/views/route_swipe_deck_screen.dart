@@ -683,6 +683,13 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   /// belirme süresi. Mevcut kart için çıkış animasyonu yoktur.
   static const Duration incomingCardDuration = Duration(milliseconds: 320);
 
+  /// Pas Geç / Rotaya Ekle sonrası kartın içini kaplayan glow süresi. Glow
+  /// bitince sıradaki mekan gelir.
+  static const Duration commitGlowDuration = Duration(milliseconds: 700);
+
+  /// Pas Geç glow rengi (Rotaya Ekle temanın primary rengini kullanır).
+  static const Color skipGlowColor = Color(0xFFEF4444);
+
   /// Liste sonuna gelinip kategorize edilmemiş mekanlara dönüldüğünde gösterilen
   /// üst mikro bildirim hapının görünürlük süresi.
   static const Duration loopNoticeDisplayDuration = Duration(milliseconds: 2000);
@@ -697,6 +704,12 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   late final AnimationController _incomingCardOpacityController;
   late final Animation<double> _incomingCardOpacity;
   late final AnimationController _flipController;
+
+  /// Pas Geç / Rotaya Ekle glow'u: `0 -> 1` hızla dolar, süre sonuna dek tutulur.
+  late final AnimationController _commitGlowController;
+  late final Animation<double> _commitGlow;
+  bool _commitIsAdd = true;
+  String? _commitPlaceId;
 
   /// Üstteki mini kartlarla açılan "Seçilenler / Seçilmeyenler" katmanı.
   bool _isBatchOverlayOpen = false;
@@ -731,6 +744,19 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         }
       });
 
+    _commitGlowController = AnimationController(
+      vsync: this,
+      duration: commitGlowDuration,
+    )..addStatusListener(_onCommitGlowStatusChanged);
+    _commitGlow = TweenSequence<double>(<TweenSequenceItem<double>>[
+      TweenSequenceItem<double>(
+        tween: Tween<double>(begin: 0.0, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 35,
+      ),
+      TweenSequenceItem<double>(tween: ConstantTween<double>(1.0), weight: 65),
+    ]).animate(_commitGlowController);
+
     widget.viewModel.addListener(_onViewModelChanged);
   }
 
@@ -751,6 +777,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     _showLoopNoticeNotifier.dispose();
     _incomingCardOpacityController.dispose();
     _flipController.dispose();
+    _commitGlowController.dispose();
     super.dispose();
   }
 
@@ -768,6 +795,9 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final String? nextId = widget.viewModel.currentDeckPlace?.id;
     if (nextId != _lastRenderedPlaceId) {
       _lastRenderedPlaceId = nextId;
+      // Glow sırasında mekan başka yoldan değiştiyse (ör. Geri Al) glow iptal.
+      _commitPlaceId = null;
+      _commitGlowController.value = 0.0;
       if (_flipToAngle != 0.0 || _flipController.isAnimating) {
         _resetFlip();
         if (mounted) setState(() {});
@@ -794,6 +824,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final double dx = _flipDragDx;
     final double velocity = details.primaryVelocity ?? 0.0;
     _flipDragDx = 0.0;
+    if (_commitGlowController.isAnimating) return;
     final bool triggered = dx.abs() > flipSwipeThreshold ||
         velocity.abs() > swipeVelocityThreshold;
     if (!triggered) return;
@@ -1441,20 +1472,42 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   // BUTON EYLEMLERİ
   // ---------------------------------------------------------------------------
 
-  /// Pas Geç / Rotaya Ekle: mevcut kart animasyonsuz kalkar; sıradaki mekan
-  /// `_incomingCardOpacity` ile ease-in olarak belirir.
+  /// Pas Geç / Rotaya Ekle: kartın içi 0.7 sn glow ile kaplanır (ekle:
+  /// primary, pas: kırmızı); ardından kart animasyonsuz kalkar ve sıradaki
+  /// mekan `_incomingCardOpacity` ile ease-in olarak belirir.
   void _commitCurrentPlace({required bool isRight}) {
+    final String? placeId = widget.viewModel.currentDeckPlace?.id;
     if (_flipController.isAnimating ||
-        widget.viewModel.currentDeckPlace == null) {
+        _commitGlowController.isAnimating ||
+        placeId == null) {
       return;
     }
     if (isRight) {
       HapticFeedback.mediumImpact();
-      widget.viewModel.swipeCurrentPlaceRight();
     } else {
       HapticFeedback.lightImpact();
+    }
+    setState(() {
+      _commitIsAdd = isRight;
+      _commitPlaceId = placeId;
+    });
+    _commitGlowController.forward(from: 0.0);
+  }
+
+  void _onCommitGlowStatusChanged(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    final String? placeId = _commitPlaceId;
+    _commitPlaceId = null;
+    if (placeId == null || widget.viewModel.currentDeckPlace?.id != placeId) {
+      _commitGlowController.value = 0.0;
+      return;
+    }
+    if (_commitIsAdd) {
+      widget.viewModel.swipeCurrentPlaceRight();
+    } else {
       widget.viewModel.swipeCurrentPlaceLeft();
     }
+    _commitGlowController.value = 0.0;
     if (widget.viewModel.didJustLoopUncategorized) {
       _triggerLoopNotice();
     }
@@ -1581,7 +1634,29 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         onHorizontalDragUpdate: _handleFlipDragUpdate,
         onHorizontalDragEnd: _handleFlipDragEnd,
         onHorizontalDragCancel: _handleFlipDragCancel,
-        child: RepaintBoundary(child: flippingCard),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(child: flippingCard),
+            IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _commitGlow,
+                builder: (BuildContext context, _) {
+                  final double o = _commitGlow.value;
+                  if (o <= 0.0) return const SizedBox.shrink();
+                  final Color c = _commitIsAdd
+                      ? Theme.of(context).colorScheme.primary
+                      : skipGlowColor;
+                  return _CommitGlowOverlay(
+                    key: const ValueKey<String>('swipe-deck-commit-glow'),
+                    color: c,
+                    intensity: o,
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -2262,6 +2337,41 @@ class _RouteSettingsSheetContentState
           ),
         );
       },
+    );
+  }
+}
+
+/// Kartın içini kenarlardan merkeze doğru kaplayan renkli glow katmanı.
+class _CommitGlowOverlay extends StatelessWidget {
+  const _CommitGlowOverlay({
+    super.key,
+    required this.color,
+    required this.intensity,
+  });
+
+  final Color color;
+  final double intensity;
+
+  @override
+  Widget build(BuildContext context) {
+    final double o = intensity.clamp(0.0, 1.0);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: color.withValues(alpha: 0.9 * o), width: 2),
+          gradient: RadialGradient(
+            radius: 0.95,
+            colors: <Color>[
+              color.withValues(alpha: 0.22 * o),
+              color.withValues(alpha: 0.38 * o),
+              color.withValues(alpha: 0.7 * o),
+            ],
+            stops: const <double>[0.0, 0.6, 1.0],
+          ),
+        ),
+      ),
     );
   }
 }
