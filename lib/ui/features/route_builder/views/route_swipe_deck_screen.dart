@@ -9,13 +9,11 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/been_here_theme.dart';
 import '../view_models/route_builder_view_model.dart';
 import 'discovery_deck_faces.dart';
-import 'door_swing_card.dart';
 import 'route_day_planning_view.dart';
 import 'route_parameters_selectors.dart';
 import 'route_requirements_view.dart';
 
 export 'discovery_deck_faces.dart';
-export 'door_swing_card.dart';
 
 /// 3 Aşamalı Rota Oluşturma Akışı (`Mekanlar` → `Planlama` → `Gereksinimler`):
 /// 1) Wireframe 1: 3'lü Rota Kurgulama Modu Seçim Ekranı (Özgün Rota, Gezgin Rotaları, Özel Turlar)
@@ -678,46 +676,24 @@ class _RouteSwipeDeckStageView extends StatefulWidget {
 
 class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     with TickerProviderStateMixin {
-  /// Canlı sürükleme sırasında yarı-damlacık tavanına ulaşılan yatay mesafe (px).
-  static const double maxInteractiveGenieDistance = 110.0;
-
-  /// Parmağı bırakmadan önce canlı sürüklemede ulaşılabilecek maksimum zarif
-  /// yarı-damlacık ilerlemesi. (Threshold tamamlanınca `0.26 -> 1.0` tam
-  /// animasyon hızlıca akar.)
-  static const double maxInteractiveGenieProgress = 0.26;
-
-  /// Kaydırma kararının tetiklenmesi için gereken minimum yatay eşik (px).
-  static const double swipeTriggerThreshold = 60.0;
-
-  /// Hızlı fırlatma (flick) ile kaydırma kararının tetikleneceği hız eşiği (px/sn).
+  /// Hızlı fırlatma (flick) ile kart çevirmenin tetikleneceği hız eşiği (px/sn).
   static const double swipeVelocityThreshold = 420.0;
 
-  /// Eşik tamamlandığında kartın sağ/sol ortadaki mini desteye seri emilme süresi.
-  static const Duration genieSwipeOutDuration = Duration(milliseconds: 185);
-
-  /// Eşik geçilmeden bırakıldığında kartın yumuşakça tam ekrana geri açılma süresi.
-  static const Duration genieSnapBackDuration = Duration(milliseconds: 200);
+  /// Pas Geç / Rotaya Ekle sonrası sıradaki mekan kartının ease-in ile
+  /// belirme süresi. Mevcut kart için çıkış animasyonu yoktur.
+  static const Duration incomingCardDuration = Duration(milliseconds: 320);
 
   /// Liste sonuna gelinip kategorize edilmemiş mekanlara dönüldüğünde gösterilen
   /// üst mikro bildirim hapının görünürlük süresi.
   static const Duration loopNoticeDisplayDuration = Duration(milliseconds: 2000);
 
-  double _dragOffsetDx = 0.0;
-  double _animStartProgress = 0.0;
-  int _animDirection = 0;
   String? _lastRenderedPlaceId;
 
   Timer? _loopNoticeTimer;
 
-  /// Sürükleme ve Genie animasyonlarında `setState()` tetiklemeden 60fps
-  /// GPU güncellemeleri yayınlayan hafif durum bildirici.
-  late final ValueNotifier<SwipeDragSnapshot> _genieDragNotifier;
-
   /// Liste sonundan başa sarıldığında üst ortadaki mikro bildirim görünürlüğü.
   late final ValueNotifier<bool> _showLoopNoticeNotifier;
 
-  late final AnimationController _swipeOutController;
-  late final AnimationController _snapBackController;
   late final AnimationController _incomingCardOpacityController;
   late final Animation<double> _incomingCardOpacity;
   late final AnimationController _flipController;
@@ -730,33 +706,18 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   void initState() {
     super.initState();
     _lastRenderedPlaceId = widget.viewModel.currentDeckPlace?.id;
-    _genieDragNotifier = ValueNotifier<SwipeDragSnapshot>(
-      SwipeDragSnapshot.idle,
-    );
     _showLoopNoticeNotifier = ValueNotifier<bool>(false);
 
-    _swipeOutController = AnimationController(
-      vsync: this,
-      duration: genieSwipeOutDuration,
-    )..addListener(_onSwipeOutTick)
-     ..addStatusListener(_onSwipeOutStatusChanged);
-
-    _snapBackController = AnimationController(
-      vsync: this,
-      duration: genieSnapBackDuration,
-    )..addListener(_onSnapBackTick)
-     ..addStatusListener(_onSnapBackStatusChanged);
-
     // İlk açılışta kart doğrudan 1.0 opasitede görünür;
-    // sonraki mekana geçişlerde 0.0 -> 1.0 animasyonu çalışır.
+    // sonraki mekana geçişlerde 0.0 -> 1.0 ease-in animasyonu çalışır.
     _incomingCardOpacityController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: incomingCardDuration,
       value: 1.0,
     );
     _incomingCardOpacity = CurvedAnimation(
       parent: _incomingCardOpacityController,
-      curve: Curves.easeOutCubic,
+      curve: Curves.easeIn,
     );
 
     _flipController = AnimationController(
@@ -787,10 +748,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   void dispose() {
     widget.viewModel.removeListener(_onViewModelChanged);
     _loopNoticeTimer?.cancel();
-    _genieDragNotifier.dispose();
     _showLoopNoticeNotifier.dispose();
-    _swipeOutController.dispose();
-    _snapBackController.dispose();
     _incomingCardOpacityController.dispose();
     _flipController.dispose();
     super.dispose();
@@ -814,161 +772,12 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         _resetFlip();
         if (mounted) setState(() {});
       }
-      if (_genieDragNotifier.value.isAnimatingSnapBack) {
-        _snapBackController.stop();
-        _dragOffsetDx = 0.0;
-        _animDirection = 0;
-        _genieDragNotifier.value = SwipeDragSnapshot.idle;
-      }
       if (nextId != null) {
         _incomingCardOpacityController.forward(from: 0.0);
       } else {
         _incomingCardOpacityController.value = 1.0;
       }
     }
-  }
-
-  void _onSwipeOutTick() {
-    if (!mounted || !_genieDragNotifier.value.isAnimatingSwipeOut) return;
-    final double t = Curves.easeInCubic.transform(_swipeOutController.value);
-    final double nextProgress =
-        (_animStartProgress + (1.0 - _animStartProgress) * t).clamp(0.0, 1.0);
-    _genieDragNotifier.value = SwipeDragSnapshot(
-      progress: nextProgress,
-      direction: _animDirection,
-      isAnimatingSwipeOut: true,
-    );
-  }
-
-  void _onSwipeOutStatusChanged(AnimationStatus status) {
-    if (status != AnimationStatus.completed || !mounted) return;
-    final int direction = _animDirection;
-    _animDirection = 0;
-    _dragOffsetDx = 0.0;
-    _genieDragNotifier.value = SwipeDragSnapshot.idle;
-
-    if (direction > 0) {
-      widget.viewModel.swipeCurrentPlaceRight();
-    } else if (direction < 0) {
-      widget.viewModel.swipeCurrentPlaceLeft();
-    }
-    if (widget.viewModel.didJustLoopUncategorized) {
-      _triggerLoopNotice();
-    }
-  }
-
-  void _onSnapBackTick() {
-    if (!mounted || !_genieDragNotifier.value.isAnimatingSnapBack) return;
-    final double t = Curves.easeOutCubic.transform(_snapBackController.value);
-    final double nextProgress =
-        (_animStartProgress * (1.0 - t)).clamp(0.0, 1.0);
-    _dragOffsetDx = _animDirection *
-        (nextProgress / maxInteractiveGenieProgress) *
-        maxInteractiveGenieDistance;
-    _genieDragNotifier.value = SwipeDragSnapshot(
-      progress: nextProgress,
-      direction: _animDirection,
-      isAnimatingSnapBack: true,
-    );
-  }
-
-  void _onSnapBackStatusChanged(AnimationStatus status) {
-    if (status != AnimationStatus.completed || !mounted) return;
-    _animDirection = 0;
-    _dragOffsetDx = 0.0;
-    _genieDragNotifier.value = SwipeDragSnapshot.idle;
-  }
-
-  void _startSwipeOutAnimation({required bool isRight}) {
-    final SwipeDragSnapshot current = _genieDragNotifier.value;
-    if (current.isAnimatingSnapBack) {
-      _snapBackController.stop();
-    }
-    final int targetDirection = isRight ? 1 : -1;
-    _animStartProgress =
-        current.direction == targetDirection ? current.progress : 0.0;
-    _animDirection = targetDirection;
-    _genieDragNotifier.value = SwipeDragSnapshot(
-      progress: _animStartProgress,
-      direction: targetDirection,
-      isAnimatingSwipeOut: true,
-    );
-    _swipeOutController.forward(from: 0.0);
-  }
-
-  void _startSnapBackAnimation() {
-    final SwipeDragSnapshot current = _genieDragNotifier.value;
-    if (current.progress <= 0.001) {
-      _dragOffsetDx = 0.0;
-      _animDirection = 0;
-      _genieDragNotifier.value = SwipeDragSnapshot.idle;
-      return;
-    }
-    _animStartProgress = current.progress;
-    _animDirection = current.direction;
-    _genieDragNotifier.value = SwipeDragSnapshot(
-      progress: current.progress,
-      direction: current.direction,
-      isAnimatingSnapBack: true,
-    );
-    _snapBackController.forward(from: 0.0);
-  }
-
-  void _handleHorizontalDragUpdate(DragUpdateDetails details) {
-    final SwipeDragSnapshot current = _genieDragNotifier.value;
-    if (current.isAnimatingSwipeOut ||
-        widget.viewModel.currentDeckPlace == null) {
-      return;
-    }
-    if (current.isAnimatingSnapBack) {
-      _snapBackController.stop();
-    }
-
-    final double nextDx = _dragOffsetDx + details.delta.dx;
-    _dragOffsetDx = nextDx;
-
-    if (nextDx.abs() > 2.0) {
-      final int direction = nextDx > 0 ? 1 : -1;
-      final double progress =
-          (nextDx.abs() / maxInteractiveGenieDistance).clamp(0.0, 1.0) *
-              maxInteractiveGenieProgress;
-      _genieDragNotifier.value = SwipeDragSnapshot(
-        progress: progress,
-        direction: direction,
-      );
-    } else {
-      _genieDragNotifier.value = SwipeDragSnapshot.idle;
-    }
-  }
-
-  void _handleHorizontalDragEnd(DragEndDetails details) {
-    if (_genieDragNotifier.value.isAnimatingSwipeOut) {
-      return;
-    }
-    if (widget.viewModel.currentDeckPlace == null) {
-      _startSnapBackAnimation();
-      return;
-    }
-
-    final double velocity = details.primaryVelocity ?? 0.0;
-    if (_dragOffsetDx >= swipeTriggerThreshold ||
-        velocity > swipeVelocityThreshold) {
-      HapticFeedback.mediumImpact();
-      _startSwipeOutAnimation(isRight: true);
-    } else if (_dragOffsetDx <= -swipeTriggerThreshold ||
-        velocity < -swipeVelocityThreshold) {
-      HapticFeedback.lightImpact();
-      _startSwipeOutAnimation(isRight: false);
-    } else {
-      _startSnapBackAnimation();
-    }
-  }
-
-  void _handleHorizontalDragCancel() {
-    if (_genieDragNotifier.value.isAnimatingSwipeOut) {
-      return;
-    }
-    _startSnapBackAnimation();
   }
 
   double _flipDragDx = 0.0;
@@ -985,9 +794,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final double dx = _flipDragDx;
     final double velocity = details.primaryVelocity ?? 0.0;
     _flipDragDx = 0.0;
-    if (_genieDragNotifier.value.isAnimatingSwipeOut) {
-      return;
-    }
     final bool triggered = dx.abs() > flipSwipeThreshold ||
         velocity.abs() > swipeVelocityThreshold;
     if (!triggered) return;
@@ -1599,10 +1405,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   static const Duration flipDuration = Duration(milliseconds: 560);
   static const Curve flipCurve = Cubic(0.22, 1, 0.36, 1);
 
-  /// `true`: yatay kaydırma kartı çevirir (tasarımdaki davranış); ekleme ve
-  /// pas geçme butonlarla yapılır. `false`: sağa kaydırma ekler, sola pas geçer.
-  static const bool horizontalSwipeFlipsCard = true;
-
   /// Çevirme için gereken minimum yatay kaydırma mesafesi (px).
   static const double flipSwipeThreshold = 48.0;
 
@@ -1639,20 +1441,23 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   // BUTON EYLEMLERİ
   // ---------------------------------------------------------------------------
 
-  bool get _isBusy {
-    final SwipeDragSnapshot current = _genieDragNotifier.value;
-    return current.isAnimatingSwipeOut || _flipController.isAnimating;
-  }
-
-  /// Pas Geç / Rotaya Ekle: kart, elle kaydırmadaki kapı animasyonuyla atılır.
+  /// Pas Geç / Rotaya Ekle: mevcut kart animasyonsuz kalkar; sıradaki mekan
+  /// `_incomingCardOpacity` ile ease-in olarak belirir.
   void _commitCurrentPlace({required bool isRight}) {
-    if (_isBusy || widget.viewModel.currentDeckPlace == null) return;
+    if (_flipController.isAnimating ||
+        widget.viewModel.currentDeckPlace == null) {
+      return;
+    }
     if (isRight) {
       HapticFeedback.mediumImpact();
+      widget.viewModel.swipeCurrentPlaceRight();
     } else {
       HapticFeedback.lightImpact();
+      widget.viewModel.swipeCurrentPlaceLeft();
     }
-    _startSwipeOutAnimation(isRight: isRight);
+    if (widget.viewModel.didJustLoopUncategorized) {
+      _triggerLoopNotice();
+    }
   }
 
   void _setBatchOverlayOpen(bool open) {
@@ -1766,50 +1571,17 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       },
     );
 
-    final bool flipMode = horizontalSwipeFlipsCard;
-
     final Widget cardStage = FadeTransition(
       key: const ValueKey<String>('swipe-deck-card-fade'),
       opacity: _incomingCardOpacity,
       child: GestureDetector(
         key: const ValueKey<String>('swipe-deck-stage-card'),
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: flipMode ? _handleFlipDragStart : null,
-        onHorizontalDragUpdate:
-            flipMode ? _handleFlipDragUpdate : _handleHorizontalDragUpdate,
-        onHorizontalDragEnd:
-            flipMode ? _handleFlipDragEnd : _handleHorizontalDragEnd,
-        onHorizontalDragCancel:
-            flipMode ? _handleFlipDragCancel : _handleHorizontalDragCancel,
-        child: LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final Size stageSize = constraints.biggest;
-            return ValueListenableBuilder<SwipeDragSnapshot>(
-              valueListenable: _genieDragNotifier,
-              child: RepaintBoundary(child: flippingCard),
-              builder: (
-                BuildContext context,
-                SwipeDragSnapshot drag,
-                Widget? child,
-              ) {
-                final double p = drag.progress;
-                final double exitOpacity = p > 0.86
-                    ? (1.0 - ((p - 0.86) / 0.14)).clamp(0.0, 1.0)
-                    : 1.0;
-                return Opacity(
-                  opacity: exitOpacity,
-                  child: DoorSwingCard(
-                    key: const ValueKey<String>('swipe-deck-door-swing'),
-                    size: stageSize,
-                    progress: p,
-                    direction: drag.direction,
-                    child: child!,
-                  ),
-                );
-              },
-            );
-          },
-        ),
+        onHorizontalDragStart: _handleFlipDragStart,
+        onHorizontalDragUpdate: _handleFlipDragUpdate,
+        onHorizontalDragEnd: _handleFlipDragEnd,
+        onHorizontalDragCancel: _handleFlipDragCancel,
+        child: RepaintBoundary(child: flippingCard),
       ),
     );
 
