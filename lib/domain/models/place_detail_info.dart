@@ -242,6 +242,42 @@ class PlaceDetailInfo {
     return weekdayDescriptions.first;
   }
 
+  /// Açılır saat listesi: art arda aynı saatlere sahip günler birleştirilir
+  /// ("Pazartesi – Cuma" / "10:00–20:00"). Gün adı okunamayan satırlar
+  /// olduğu gibi tek satır olarak döner.
+  List<({String days, String hours})> groupedOpeningHours() {
+    final groups = <({String first, String last, String hours})>[];
+    final result = <({String days, String hours})>[];
+    void flush() {
+      for (final g in groups) {
+        result.add((
+          days: g.first == g.last ? g.first : '${g.first} – ${g.last}',
+          hours: g.hours,
+        ));
+      }
+      groups.clear();
+    }
+
+    for (final line in weekdayDescriptions) {
+      final hours = _hoursPart(line);
+      final trimmed = line.trim();
+      if (hours == trimmed) {
+        flush();
+        result.add((days: trimmed, hours: ''));
+        continue;
+      }
+      final day = trimmed.substring(0, trimmed.indexOf(':')).trim();
+      if (groups.isNotEmpty && groups.last.hours == hours) {
+        final prev = groups.removeLast();
+        groups.add((first: prev.first, last: day, hours: hours));
+      } else {
+        groups.add((first: day, last: day, hours: hours));
+      }
+    }
+    flush();
+    return result;
+  }
+
   static String _hoursPart(String line) {
     final idx = line.indexOf(':');
     if (idx <= 0 || idx > 14) return line.trim();
