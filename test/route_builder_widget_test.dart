@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -2893,7 +2894,7 @@ void main() {
     );
 
     testWidgets(
-      'Swipe & Pick (Flip-to-Detail): yatay kaydırma ve isme dokunma kartı çevirir, arka yüzde dikey kaydırma kapalıdır, Pas Geç / Rotaya Ekle 0.7 sn glow (primary / kırmızı) sonrası kartı atar, sıradaki mekan ease-in ile gelir',
+      'Swipe & Pick (Flip-to-Detail): yatay kaydırma ve isme dokunma kartı çevirir, arka yüzde dikey kaydırma kapalıdır, Pas Geç / Rotaya Ekle kart içinde karar örtüsü açar (dokununca geri alınır), sonra kartı atar, sıradaki mekan ease-in ile gelir',
       (WidgetTester tester) async {
         final viewModel = RouteBuilderViewModel();
         viewModel.toggleCountrySelection(findCountryByCode('GB'));
@@ -2980,40 +2981,64 @@ void main() {
         await tester.pumpAndSettle();
         expect(backFaceFinder, findsOneWidget);
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('place-detail-add-to-route')),
+        final veilFinder = find.byKey(
+          const ValueKey<String>('swipe-deck-decision-veil'),
         );
-        final glowFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-commit-glow'),
-        );
-        Color glowColor() => (tester
+        Color veilColor() => (tester
                 .widget<DecoratedBox>(
                   find.descendant(
-                    of: glowFinder,
+                    of: veilFinder,
                     matching: find.byType(DecoratedBox),
-                  ),
+                  ).first,
                 )
                 .decoration as BoxDecoration)
             .border!
             .top
             .color
             .withValues(alpha: 1.0);
-        // 0.7 sn boyunca kart yerinde kalır ve primary glow ile kaplanır
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
-        expect(viewModel.selectedDeckPlaces, isEmpty);
-        expect(glowFinder, findsOneWidget);
-        expect(glowColor(), BeenHereDarkColors.primary);
-        // Glow sürerken başka bir buton yok sayılır
+        RenderClipRect veilClipBox() => tester.renderObject<RenderClipRect>(
+              find.descendant(of: veilFinder, matching: find.byType(ClipRect)),
+            );
+        Rect veilClip() => veilClipBox().clipper!.getClip(veilClipBox().size);
+
+        // Rotaya Ekle: kart yerinde kalır, yeşil örtü sağdan sola açılır
         await tester.tap(
           find.byKey(const ValueKey<String>('place-detail-add-to-route')),
         );
-        await tester.pump(const Duration(milliseconds: 360));
-        // Glow bitti: mekan eklendi, kapı / çıkış animasyonu yok
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(veilFinder, findsOneWidget);
+        expect(veilColor(), BeenHereDarkColors.primary);
+        final Rect addClip = veilClip();
+        expect(addClip.right, closeTo(veilClipBox().size.width, 0.01));
+        expect(addClip.left, greaterThan(0.0));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Rotaya Eklendi'), findsOneWidget);
+        expect(veilClip().left, closeTo(0.0, 0.5));
+        expect(viewModel.selectedDeckPlaces, isEmpty);
+
+        // Örtüye dokunma seçimi geri alır: mekan eklenmez, kart yerinde kalır
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-decision-veil-tap')),
+        );
+        await tester.pumpAndSettle();
+        expect(veilFinder, findsNothing);
+        expect(viewModel.selectedDeckPlaces, isEmpty);
+        expect(backFaceFinder, findsOneWidget);
+        expect(find.text('Big Ben'), findsWidgets);
+
+        // Tekrar ekle: örtü süresi dolunca mekan eklenir, çıkış animasyonu yok
+        await tester.tap(
+          find.byKey(const ValueKey<String>('place-detail-add-to-route')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1100));
+        expect(viewModel.selectedDeckPlaces, isEmpty);
+        await tester.pump(const Duration(milliseconds: 60));
         expect(viewModel.selectedDeckPlaces.single.name, 'Big Ben');
         expect(viewModel.dismissedDeckPlaces, isEmpty);
         await tester.pump();
-        expect(glowFinder, findsNothing);
+        expect(veilFinder, findsNothing);
         expect(find.text('Tower Bridge'), findsOneWidget);
         expect(find.text('Big Ben'), findsNothing);
         // Sıradaki kart ease-in ile belirir: başta yavaş, sonda hızlı
@@ -3031,9 +3056,15 @@ void main() {
           find.byKey(const ValueKey<String>('swipe-card-skip-button')),
         );
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 100));
+        // Pas Geç: kırmızı örtü soldan sağa açılır
+        expect(veilColor(), const Color(0xFFEF4444));
+        final Rect skipClip = veilClip();
+        expect(skipClip.left, 0.0);
+        expect(skipClip.right, lessThan(addClip.right));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Pas Geçildi'), findsOneWidget);
         expect(viewModel.dismissedDeckPlaces, isEmpty);
-        expect(glowColor(), const Color(0xFFEF4444));
         await tester.pumpAndSettle();
         expect(viewModel.dismissedDeckPlaces.single.name, 'Tower Bridge');
 
