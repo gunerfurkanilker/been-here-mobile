@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -60,10 +61,8 @@ Widget _placePhoto(String? url, {BoxFit fit = BoxFit.cover}) {
       url,
       fit: fit,
       gaplessPlayback: true,
-      errorBuilder: (_, _, _) => Image.asset(
-        RouteBuilderViewModel.cityPlaceholderAsset,
-        fit: fit,
-      ),
+      errorBuilder: (_, _, _) =>
+          Image.asset(RouteBuilderViewModel.cityPlaceholderAsset, fit: fit),
     );
   }
   return Image.asset(RouteBuilderViewModel.cityPlaceholderAsset, fit: fit);
@@ -93,70 +92,90 @@ class DiscoveryDeckTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = BeenHereColors.primaryCompass;
-    final recent = selectedPlaces.reversed.take(3).toList(growable: false);
     const double thumb = 32;
     const double overlap = 8;
-    final int slots = recent.isEmpty ? 3 : recent.length;
+    const double step = thumb - overlap;
 
     return Row(
       key: const ValueKey<String>('swipe-deck-top-bar'),
       children: [
-        Semantics(
-          button: true,
-          label: 'Seçili mekan destesini aç',
-          child: GestureDetector(
-            key: const ValueKey<String>('swipe-deck-mini-deck-button'),
-            behavior: HitTestBehavior.opaque,
-            onTap: onToggleBatch,
-            child: AnimatedScale(
-              duration: const Duration(milliseconds: 160),
-              scale: isBatchOpen ? 1.05 : 1.0,
-              child: SizedBox(
-                width: thumb + (slots - 1) * (thumb - overlap) + 4,
-                height: thumb + 4,
-                child: Stack(
-                  children: [
-                    for (int i = slots - 1; i >= 0; i--)
-                      Positioned(
-                        left: i * (thumb - overlap),
-                        top: 0,
-                        child: Container(
-                          width: thumb + 4,
-                          height: thumb + 4,
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            color: BeenHereColors.background,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Container(
-                            key: recent.isEmpty
-                                ? ValueKey<String>('swipe-deck-mini-empty-$i')
-                                : ValueKey<String>(
-                                    'swipe-deck-mini-thumb-${recent[i].id}',
+        // Mini yığın, sağdaki hapın bıraktığı tüm genişliği kullanır: sığdığı
+        // kadar son eklenen mekan gösterilir (en yenisi en solda).
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final double width = constraints.maxWidth;
+              final int capacity = width.isFinite
+                  ? math.max(1, ((width - thumb - 4) / step).floor() + 1)
+                  : selectedPlaces.length;
+              final recent = selectedPlaces.reversed
+                  .take(capacity)
+                  .toList(growable: false);
+              final int slots = recent.isEmpty ? 3 : recent.length;
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Semantics(
+                  button: true,
+                  label: 'Seçili mekan destesini aç',
+                  child: GestureDetector(
+                    key: const ValueKey<String>('swipe-deck-mini-deck-button'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onToggleBatch,
+                    child: AnimatedScale(
+                      duration: const Duration(milliseconds: 160),
+                      scale: isBatchOpen ? 1.05 : 1.0,
+                      child: SizedBox(
+                        width: thumb + (slots - 1) * step + 4,
+                        height: thumb + 4,
+                        child: Stack(
+                          children: [
+                            for (int i = slots - 1; i >= 0; i--)
+                              Positioned(
+                                left: i * step,
+                                top: 0,
+                                child: Container(
+                                  width: thumb + 4,
+                                  height: thumb + 4,
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(
+                                    color: BeenHereColors.background,
+                                    borderRadius: BorderRadius.circular(10),
                                   ),
-                            clipBehavior: Clip.antiAlias,
-                            decoration: BoxDecoration(
-                              color: BeenHereColors.surface,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: i == 0 && recent.isNotEmpty
-                                    ? accent.withValues(alpha: 0.7)
-                                    : BeenHereColors.borderSubtle,
+                                  child: Container(
+                                    key: recent.isEmpty
+                                        ? ValueKey<String>(
+                                            'swipe-deck-mini-empty-$i',
+                                          )
+                                        : ValueKey<String>(
+                                            'swipe-deck-mini-thumb-${recent[i].id}',
+                                          ),
+                                    clipBehavior: Clip.antiAlias,
+                                    decoration: BoxDecoration(
+                                      color: BeenHereColors.surface,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: i == 0 && recent.isNotEmpty
+                                            ? accent.withValues(alpha: 0.7)
+                                            : BeenHereColors.borderSubtle,
+                                      ),
+                                    ),
+                                    child: recent.isEmpty
+                                        ? null
+                                        : _placePhoto(_firstPhoto(recent[i])),
+                                  ),
+                                ),
                               ),
-                            ),
-                            child: recent.isEmpty
-                                ? null
-                                : _placePhoto(_firstPhoto(recent[i])),
-                          ),
+                          ],
                         ),
                       ),
-                  ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
-        const Spacer(),
+        const SizedBox(width: 12),
         Semantics(
           button: true,
           label:
@@ -419,9 +438,7 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
     final countries = vm.swipeDeckHeaderCountriesLabel;
     final cities = vm.swipeDeckHeaderSelectedCitiesLabel;
     final title = countries ?? vm.swipeDeckHeaderTitleLabel;
-    final subtitle = countries == null
-        ? null
-        : (cities ?? 'Tüm şehirler');
+    final subtitle = countries == null ? null : (cities ?? 'Tüm şehirler');
     const shadow = [
       Shadow(color: Color(0xB3000000), offset: Offset(0, 1), blurRadius: 4),
     ];
@@ -957,9 +974,7 @@ class DiscoveryDeckBatchOverlay extends StatelessWidget {
                           showSelected
                               ? 'Henüz rotaya eklenen mekan yok.'
                               : 'Henüz pas geçilen mekan yok.',
-                          key: const ValueKey<String>(
-                            'swipe-deck-batch-empty',
-                          ),
+                          key: const ValueKey<String>('swipe-deck-batch-empty'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
@@ -971,11 +986,11 @@ class DiscoveryDeckBatchOverlay extends StatelessWidget {
                         physics: const BouncingScrollPhysics(),
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          mainAxisSpacing: 8,
-                          crossAxisSpacing: 8,
-                          childAspectRatio: 0.72,
-                        ),
+                              crossAxisCount: 3,
+                              mainAxisSpacing: 8,
+                              crossAxisSpacing: 8,
+                              childAspectRatio: 0.72,
+                            ),
                         itemCount: places.length,
                         itemBuilder: (_, i) =>
                             _miniCard(places[i], isSelected: showSelected),
@@ -1118,8 +1133,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final source in overview.sources)
-                  _buildSourceChip(source),
+                for (final source in overview.sources) _buildSourceChip(source),
               ],
             ),
           ],
@@ -1290,15 +1304,13 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
       'query': detail.hasCoordinates
           ? '${detail.latitude},${detail.longitude}'
           : (detail.address ?? widget.place.name),
-      if (detail.googlePlaceId != null)
-        'query_place_id': detail.googlePlaceId!,
+      if (detail.googlePlaceId != null) 'query_place_id': detail.googlePlaceId!,
     };
     final uri = Uri.https('www.google.com', '/maps/search/', params);
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('Harita açılamadı.')),
-      );
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('Harita açılamadı.')));
     }
   }
 
@@ -1551,7 +1563,11 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     );
   }
 
-  Widget _sectionTitle(String title, {PhosphorIconData? icon, Widget? trailing}) {
+  Widget _sectionTitle(
+    String title, {
+    PhosphorIconData? icon,
+    Widget? trailing,
+  }) {
     return Row(
       children: [
         if (icon != null) ...[
@@ -1582,10 +1598,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
           'Fotoğraflar',
           trailing: Text(
             '${photos.length} görsel',
-            style: TextStyle(
-              fontSize: 12,
-              color: BeenHereColors.textSecondary,
-            ),
+            style: TextStyle(fontSize: 12, color: BeenHereColors.textSecondary),
           ),
         ),
         const SizedBox(height: 8),
@@ -1732,7 +1745,11 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
         children: [
           for (int i = 0; i < rows.length; i++) ...[
             if (i > 0)
-              Divider(height: 1, thickness: 1, color: BeenHereColors.borderSubtle),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: BeenHereColors.borderSubtle,
+              ),
             rows[i],
           ],
         ],
@@ -1748,15 +1765,16 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     final photos = detail.gallery.isNotEmpty
         ? detail.gallery
         : place.photoUrls
-            .map((url) => PlaceGalleryPhoto(url: url))
-            .toList(growable: false);
+              .map((url) => PlaceGalleryPhoto(url: url))
+              .toList(growable: false);
     const gap = SizedBox(height: 20);
 
     return ListenableBuilder(
       listenable: widget.viewModel,
       builder: (context, _) {
-        final isAlreadyAdded = widget.viewModel.selectedDeckPlaces
-            .any((selected) => selected.id == place.id);
+        final isAlreadyAdded = widget.viewModel.selectedDeckPlaces.any(
+          (selected) => selected.id == place.id,
+        );
         return Container(
           key: const ValueKey<String>('swipe-card-back-face'),
           clipBehavior: Clip.antiAlias,
