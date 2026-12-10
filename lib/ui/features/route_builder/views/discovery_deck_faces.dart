@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -75,7 +74,7 @@ String? _firstPhoto(SwipeDeckPlaceItem place) =>
 // ÜST SATIR: Mini kart yığını + Sonraki adım hapı
 // -----------------------------------------------------------------------------
 
-class DiscoveryDeckTopBar extends StatelessWidget {
+class DiscoveryDeckTopBar extends StatefulWidget {
   const DiscoveryDeckTopBar({
     super.key,
     required this.selectedPlaces,
@@ -90,89 +89,115 @@ class DiscoveryDeckTopBar extends StatelessWidget {
   final VoidCallback onNextStep;
 
   @override
+  State<DiscoveryDeckTopBar> createState() => _DiscoveryDeckTopBarState();
+}
+
+class _DiscoveryDeckTopBarState extends State<DiscoveryDeckTopBar> {
+  final ScrollController _stackScroll = ScrollController();
+
+  @override
+  void didUpdateWidget(covariant DiscoveryDeckTopBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Yeni mekan eklendiğinde en sola (başa) dön ki yeni kart görünsün.
+    if (widget.selectedPlaces.length > oldWidget.selectedPlaces.length &&
+        _stackScroll.hasClients &&
+        _stackScroll.offset > 0) {
+      _stackScroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _stackScroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final selectedPlaces = widget.selectedPlaces;
     final accent = BeenHereColors.primaryCompass;
     const double thumb = 32;
     const double overlap = 8;
     const double step = thumb - overlap;
+    // En yeni mekan en solda; her yeni ekleme öncekinin soluna gelir.
+    final recent = selectedPlaces.reversed.toList(growable: false);
+    final int slots = recent.isEmpty ? 3 : recent.length;
 
     return Row(
       key: const ValueKey<String>('swipe-deck-top-bar'),
       children: [
-        // Mini yığın, sağdaki hapın bıraktığı tüm genişliği kullanır: sığdığı
-        // kadar son eklenen mekan gösterilir (en yenisi en solda).
+        // Mini yığın, sağdaki hapın bıraktığı genişlikte yatay kaydırılabilir:
+        // tüm seçili mekanlar dizilir, sığmayanlara parmakla kaydırılarak
+        // ulaşılır.
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final double width = constraints.maxWidth;
-              final int capacity = width.isFinite
-                  ? math.max(1, ((width - thumb - 4) / step).floor() + 1)
-                  : selectedPlaces.length;
-              final recent = selectedPlaces.reversed
-                  .take(capacity)
-                  .toList(growable: false);
-              final int slots = recent.isEmpty ? 3 : recent.length;
-              return Align(
-                alignment: Alignment.centerLeft,
-                child: Semantics(
-                  button: true,
-                  label: 'Seçili mekan destesini aç',
-                  child: GestureDetector(
-                    key: const ValueKey<String>('swipe-deck-mini-deck-button'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onToggleBatch,
-                    child: AnimatedScale(
-                      duration: const Duration(milliseconds: 160),
-                      scale: isBatchOpen ? 1.05 : 1.0,
-                      child: SizedBox(
-                        width: thumb + (slots - 1) * step + 4,
-                        height: thumb + 4,
-                        child: Stack(
-                          children: [
-                            for (int i = slots - 1; i >= 0; i--)
-                              Positioned(
-                                left: i * step,
-                                top: 0,
-                                child: Container(
-                                  width: thumb + 4,
-                                  height: thumb + 4,
-                                  padding: const EdgeInsets.all(2),
-                                  decoration: BoxDecoration(
-                                    color: BeenHereColors.background,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Container(
-                                    key: recent.isEmpty
-                                        ? ValueKey<String>(
-                                            'swipe-deck-mini-empty-$i',
-                                          )
-                                        : ValueKey<String>(
-                                            'swipe-deck-mini-thumb-${recent[i].id}',
-                                          ),
-                                    clipBehavior: Clip.antiAlias,
-                                    decoration: BoxDecoration(
-                                      color: BeenHereColors.surface,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: i == 0 && recent.isNotEmpty
-                                            ? accent.withValues(alpha: 0.7)
-                                            : BeenHereColors.borderSubtle,
+          child: SingleChildScrollView(
+            key: const ValueKey<String>('swipe-deck-mini-deck-scroll'),
+            controller: _stackScroll,
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            clipBehavior: Clip.hardEdge,
+            child: Semantics(
+              button: true,
+              label: 'Seçili mekan destesini aç',
+              child: GestureDetector(
+                key: const ValueKey<String>('swipe-deck-mini-deck-button'),
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onToggleBatch,
+                child: AnimatedScale(
+                  duration: const Duration(milliseconds: 160),
+                  scale: widget.isBatchOpen ? 1.05 : 1.0,
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: thumb + (slots - 1) * step + 4,
+                    height: thumb + 4,
+                    child: Stack(
+                      children: [
+                        for (int i = slots - 1; i >= 0; i--)
+                          Positioned(
+                            left: i * step,
+                            top: 0,
+                            child: Container(
+                              width: thumb + 4,
+                              height: thumb + 4,
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                color: BeenHereColors.background,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Container(
+                                key: recent.isEmpty
+                                    ? ValueKey<String>(
+                                        'swipe-deck-mini-empty-$i',
+                                      )
+                                    : ValueKey<String>(
+                                        'swipe-deck-mini-thumb-${recent[i].id}',
                                       ),
-                                    ),
-                                    child: recent.isEmpty
-                                        ? null
-                                        : _placePhoto(_firstPhoto(recent[i])),
+                                clipBehavior: Clip.antiAlias,
+                                decoration: BoxDecoration(
+                                  color: BeenHereColors.surface,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: i == 0 && recent.isNotEmpty
+                                        ? accent.withValues(alpha: 0.7)
+                                        : BeenHereColors.borderSubtle,
                                   ),
                                 ),
+                                child: recent.isEmpty
+                                    ? null
+                                    : _placePhoto(_firstPhoto(recent[i])),
                               ),
-                          ],
-                        ),
-                      ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-              );
-            },
+              ),
+            ),
           ),
         ),
         const SizedBox(width: 12),
@@ -186,7 +211,7 @@ class DiscoveryDeckTopBar extends StatelessWidget {
             child: InkWell(
               key: const ValueKey<String>('swipe-deck-preview-button'),
               borderRadius: BorderRadius.circular(999),
-              onTap: onNextStep,
+              onTap: widget.onNextStep,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
