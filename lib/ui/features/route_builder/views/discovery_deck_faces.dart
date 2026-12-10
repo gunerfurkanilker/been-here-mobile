@@ -1033,6 +1033,28 @@ class DiscoveryDeckBatchOverlay extends StatelessWidget {
 // ARKA YÜZ: MEKAN DETAYI
 // -----------------------------------------------------------------------------
 
+/// Gezgin Notları için statik örnek veri (backend bağlantısı henüz yok).
+const List<({String author, String ago, String text})> _staticTravelerNotes = [
+  (
+    author: 'Selin K.',
+    ago: '2 gün önce',
+    text:
+        'Akşam 18:00 sonrası kalabalık azalıyor; en iyi fotoğraflar için o saatleri tercih edin.',
+  ),
+  (
+    author: 'Mert A.',
+    ago: '1 hafta önce',
+    text:
+        'Biletleri kapıda beklememek için önceden almakta fayda var. Girişteki alan fotoğraf için en güzel nokta.',
+  ),
+  (
+    author: 'Ece T.',
+    ago: '2 hafta önce',
+    text:
+        'Çantaları girişteki ücretsiz dolaplara bırakabiliyorsunuz; tüm alan yaklaşık 2 saatte rahatça geziliyor.',
+  ),
+];
+
 class DiscoveryDeckBackFace extends StatefulWidget {
   const DiscoveryDeckBackFace({
     super.key,
@@ -1089,6 +1111,11 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(widget.viewModel.loadPlaceAiOverview(widget.place.id));
+      // Kapak galerisi: mekanın 3'ten az fotoğrafı varsa backend Google ham
+      // verisindeki ek fotoğrafları çözüp döner.
+      if (widget.place.detail.gallery.length < 3) {
+        unawaited(widget.viewModel.loadPlaceGallery(widget.place.id));
+      }
     });
   }
 
@@ -1822,6 +1849,111 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     );
   }
 
+  /// "Gezgin Notları": şimdilik tasarımdaki gibi statik örnek notlar.
+  /// TODO(backend): mekan notları uç noktası gelince gerçek veriye bağlanacak.
+  Widget _buildTravelerNotes() {
+    const notes = _staticTravelerNotes;
+    return Column(
+      key: const ValueKey<String>('place-detail-traveler-notes'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            PhosphorIcon(
+              PhosphorIcons.notePencil(PhosphorIconsStyle.regular),
+              size: 17,
+              color: BeenHereColors.primary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Gezgin Notları',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: BeenHereColors.onSurface,
+                ),
+              ),
+            ),
+            Text(
+              '${notes.length} not',
+              style: TextStyle(
+                fontSize: 12,
+                color: BeenHereColors.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        for (int i = 0; i < notes.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: BeenHereColors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: BeenHereColors.outlineVariant),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: BeenHereColors.primaryContainer,
+                      ),
+                      child: Text(
+                        notes[i].author.characters.first,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: BeenHereColors.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        notes[i].author,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: BeenHereColors.onSurface,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      notes[i].ago,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: BeenHereColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  notes[i].text,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: BeenHereColors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildAddressAndHours(PlaceDetailInfo detail, DateTime nowUtc) {
     final hoursSummary = detail.openingHoursSummary(nowUtc);
     final hourGroups = detail.groupedOpeningHours();
@@ -2047,7 +2179,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     final place = widget.place;
     final detail = place.detail;
     final nowUtc = DateTime.now().toUtc();
-    final photos = detail.gallery.isNotEmpty
+    final List<PlaceGalleryPhoto> basePhotos = detail.gallery.isNotEmpty
         ? detail.gallery
         : place.photoUrls
               .map((url) => PlaceGalleryPhoto(url: url))
@@ -2060,6 +2192,11 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
         final isAlreadyAdded = widget.viewModel.selectedDeckPlaces.any(
           (selected) => selected.id == place.id,
         );
+        final remoteGallery = widget.viewModel.galleryForPlace(place.id);
+        final photos =
+            remoteGallery != null && remoteGallery.length > basePhotos.length
+            ? remoteGallery
+            : basePhotos;
         return Container(
           key: const ValueKey<String>('swipe-card-back-face'),
           clipBehavior: Clip.antiAlias,
@@ -2093,6 +2230,8 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                               gap,
                               _buildAddressAndHours(detail, nowUtc),
                             ],
+                            gap,
+                            _buildTravelerNotes(),
                           ],
                         ),
                       ),
