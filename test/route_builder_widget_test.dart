@@ -3277,7 +3277,7 @@ void main() {
     );
 
     testWidgets(
-      'Swipe & Pick: Yukarı/aşağı kaydırmayla mekanı sonraya bırakma, mouse wheel desteği ve liste sonunda kategorize edilmemiş mekanlara dönüldüğünde üst mikro bildirim hapı',
+      'Swipe & Pick: Yukarı/aşağı kaydırma ve mouse wheel mekanlar arasında geçiş yapmaz',
       (WidgetTester tester) async {
         final viewModel = RouteBuilderViewModel();
         viewModel.toggleCountrySelection(findCountryByCode('GB'));
@@ -3298,80 +3298,32 @@ void main() {
         final cardFinder = find.byKey(
           const ValueKey<String>('swipe-deck-stage-card'),
         );
-        final verticalTranslateFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-vertical-translate'),
-        );
-        final loopNoticeFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-loop-notice'),
-        );
-
         expect(cardFinder, findsOneWidget);
-        expect(verticalTranslateFinder, findsOneWidget);
-        expect(loopNoticeFinder, findsNothing);
-        expect(find.text('Big Ben'), findsOneWidget);
-
-        // 1. Yukarı sürükleme (Offset(0, -140)) -> Big Ben kategorize edilmeden Tower Bridge'e geçer
-        await tester.drag(cardFinder, const Offset(0, -140));
-        await tester.pumpAndSettle();
-
-        expect(find.text('Tower Bridge'), findsOneWidget);
-        expect(viewModel.currentDeckIndex, 1);
-        expect(viewModel.selectedDeckPlaces, isEmpty);
-        expect(viewModel.dismissedDeckPlaces, isEmpty);
-        expect(loopNoticeFinder, findsNothing);
-
-        // 2. Aşağı sürükleme (Offset(0, 140)) -> önceki kategorize edilmemiş mekana (Big Ben) geri döner
-        await tester.drag(cardFinder, const Offset(0, 140));
-        await tester.pumpAndSettle();
-
         expect(find.text('Big Ben'), findsOneWidget);
         expect(viewModel.currentDeckIndex, 0);
-        expect(viewModel.selectedDeckPlaces, isEmpty);
-        expect(viewModel.dismissedDeckPlaces, isEmpty);
 
-        // 3. Masaüstü / Trackpad mouse wheel (PointerScrollEvent) ile aşağı & yukarı gezinme
+        // Yukarı ve aşağı sürükleme mekan değiştirmez.
+        await tester.drag(cardFinder, const Offset(0, -140));
+        await tester.pumpAndSettle();
+        expect(viewModel.currentDeckIndex, 0);
+        expect(find.text('Big Ben'), findsOneWidget);
+
+        await tester.drag(cardFinder, const Offset(0, 140));
+        await tester.pumpAndSettle();
+        expect(viewModel.currentDeckIndex, 0);
+        expect(find.text('Big Ben'), findsOneWidget);
+
+        // Masaüstü / trackpad mouse wheel da mekan değiştirmez.
         final cardCenter = tester.getCenter(cardFinder);
         final mouse = TestPointer(2, PointerDeviceKind.mouse);
         await tester.sendEventToBinding(mouse.hover(cardCenter));
         await tester.sendEventToBinding(mouse.scroll(const Offset(0, 80)));
         await tester.pumpAndSettle();
-        expect(find.text('Tower Bridge'), findsOneWidget);
-        expect(viewModel.currentDeckIndex, 1);
-
-        // Debounce süresini (340ms) geçip wheel yukarı -> Big Ben'e geri döner
-        await tester.pump(const Duration(milliseconds: 360));
-        await tester.sendEventToBinding(mouse.scroll(const Offset(0, -80)));
-        await tester.pumpAndSettle();
-        expect(find.text('Big Ben'), findsOneWidget);
-        expect(viewModel.currentDeckIndex, 0);
-
-        // 4. Listenin sonuna kadar yukarı kaydır ve son mekandan bir kez daha yukarı kaydır ->
-        //    kategorize edilmemiş ilk mekana (Big Ben) sarar ve üst bildirim hapı görünür
-        final int totalRemaining = viewModel.remainingDeckPlaces.length;
-        for (int i = 0; i < totalRemaining - 1; i++) {
-          await tester.drag(cardFinder, const Offset(0, -140));
-          await tester.pumpAndSettle();
-        }
-        expect(viewModel.currentDeckIndex, totalRemaining - 1);
-        expect(loopNoticeFinder, findsNothing);
-
-        await tester.drag(cardFinder, const Offset(0, -140));
-        await tester.pumpAndSettle();
-
         expect(viewModel.currentDeckIndex, 0);
         expect(find.text('Big Ben'), findsOneWidget);
-        expect(loopNoticeFinder, findsOneWidget);
-        expect(
-          find.text('Kategorize edilmeyen mekanlar tekrar gösteriliyor'),
-          findsOneWidget,
-        );
+
         expect(viewModel.selectedDeckPlaces, isEmpty);
         expect(viewModel.dismissedDeckPlaces, isEmpty);
-
-        // 2 saniye sonra mikro bildirim hapı otomatik kaybolur
-        await tester.pump(const Duration(milliseconds: 2100));
-        await tester.pumpAndSettle();
-        expect(loopNoticeFinder, findsNothing);
 
         viewModel.dispose();
       },
