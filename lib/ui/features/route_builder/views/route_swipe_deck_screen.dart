@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -683,12 +684,17 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   /// belirme süresi. Mevcut kart için çıkış animasyonu yoktur.
   static const Duration incomingCardDuration = Duration(milliseconds: 320);
 
-  /// Pas Geç / Rotaya Ekle sonrası kartın içini kaplayan glow süresi. Glow
+  /// Pas Geç / Rotaya Ekle karar örtüsünün toplam süresi: örtü ilk
+  /// [decisionRevealFraction] kısmında açılır, kalan sürede ortada bekler;
   /// bitince sıradaki mekan gelir.
-  static const Duration commitGlowDuration = Duration(milliseconds: 700);
+  static const Duration decisionDuration = Duration(milliseconds: 1150);
+  static const double decisionRevealFraction = 0.4;
 
-  /// Pas Geç glow rengi (Rotaya Ekle temanın primary rengini kullanır).
-  static const Color skipGlowColor = Color(0xFFEF4444);
+  /// Örtüye dokunulduğunda seçimin geri alınma (örtünün kapanma) süresi.
+  static const Duration decisionCancelDuration = Duration(milliseconds: 220);
+
+  /// Pas Geç rengi (Rotaya Ekle temanın primary yeşilini kullanır).
+  static const Color skipDecisionColor = Color(0xFFEF4444);
 
   /// Liste sonuna gelinip kategorize edilmemiş mekanlara dönüldüğünde gösterilen
   /// üst mikro bildirim hapının görünürlük süresi.
@@ -705,11 +711,13 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   late final Animation<double> _incomingCardOpacity;
   late final AnimationController _flipController;
 
-  /// Pas Geç / Rotaya Ekle glow'u: `0 -> 1` hızla dolar, süre sonuna dek tutulur.
-  late final AnimationController _commitGlowController;
-  late final Animation<double> _commitGlow;
-  bool _commitIsAdd = true;
-  String? _commitPlaceId;
+  /// Pas Geç / Rotaya Ekle karar örtüsü: örtü kartın içinde açılır, ortada
+  /// bekler, sonra mekan işlenir. `_decisionReveal` örtünün açıklığı ve
+  /// arka plan ışımasının şiddetidir (`0..1`).
+  late final AnimationController _decisionController;
+  late final Animation<double> _decisionReveal;
+  bool _decisionIsAdd = true;
+  String? _decisionPlaceId;
 
   /// Üstteki mini kartlarla açılan "Seçilenler / Seçilmeyenler" katmanı.
   bool _isBatchOverlayOpen = false;
@@ -744,18 +752,18 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         }
       });
 
-    _commitGlowController = AnimationController(
+    _decisionController = AnimationController(
       vsync: this,
-      duration: commitGlowDuration,
-    )..addStatusListener(_onCommitGlowStatusChanged);
-    _commitGlow = TweenSequence<double>(<TweenSequenceItem<double>>[
-      TweenSequenceItem<double>(
-        tween: Tween<double>(begin: 0.0, end: 1.0)
-            .chain(CurveTween(curve: Curves.easeOut)),
-        weight: 35,
+      duration: decisionDuration,
+    )..addStatusListener(_onDecisionStatusChanged);
+    _decisionReveal = CurvedAnimation(
+      parent: _decisionController,
+      curve: const Interval(
+        0.0,
+        decisionRevealFraction,
+        curve: Curves.easeOutCubic,
       ),
-      TweenSequenceItem<double>(tween: ConstantTween<double>(1.0), weight: 65),
-    ]).animate(_commitGlowController);
+    );
 
     widget.viewModel.addListener(_onViewModelChanged);
   }
@@ -777,7 +785,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     _showLoopNoticeNotifier.dispose();
     _incomingCardOpacityController.dispose();
     _flipController.dispose();
-    _commitGlowController.dispose();
+    _decisionController.dispose();
     super.dispose();
   }
 
@@ -795,9 +803,9 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final String? nextId = widget.viewModel.currentDeckPlace?.id;
     if (nextId != _lastRenderedPlaceId) {
       _lastRenderedPlaceId = nextId;
-      // Glow sırasında mekan başka yoldan değiştiyse (ör. Geri Al) glow iptal.
-      _commitPlaceId = null;
-      _commitGlowController.value = 0.0;
+      // Örtü açıkken mekan başka yoldan değiştiyse (ör. Geri Al) örtü iptal.
+      _decisionPlaceId = null;
+      _decisionController.value = 0.0;
       if (_flipToAngle != 0.0 || _flipController.isAnimating) {
         _resetFlip();
         if (mounted) setState(() {});
@@ -824,7 +832,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final double dx = _flipDragDx;
     final double velocity = details.primaryVelocity ?? 0.0;
     _flipDragDx = 0.0;
-    if (_commitGlowController.isAnimating) return;
+    if (_isDecisionActive) return;
     final bool triggered = dx.abs() > flipSwipeThreshold ||
         velocity.abs() > swipeVelocityThreshold;
     if (!triggered) return;
@@ -1472,14 +1480,15 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   // BUTON EYLEMLERİ
   // ---------------------------------------------------------------------------
 
-  /// Pas Geç / Rotaya Ekle: kartın içi 0.7 sn glow ile kaplanır (ekle:
-  /// primary, pas: kırmızı); ardından kart animasyonsuz kalkar ve sıradaki
-  /// mekan `_incomingCardOpacity` ile ease-in olarak belirir.
+  bool get _isDecisionActive => _decisionController.value > 0.0;
+
+  /// Pas Geç / Rotaya Ekle: kartın kendi sınırları içinde bulanık bir karar
+  /// örtüsü açılır (ekle: sağdan sola yeşil, pas: soldan sağa kırmızı) ve
+  /// kartın arkası aynı renkte ışır. Kısa bir bekleme sonrası mekan işlenir,
+  /// kart animasyonsuz kalkar ve sıradaki mekan ease-in ile belirir.
   void _commitCurrentPlace({required bool isRight}) {
     final String? placeId = widget.viewModel.currentDeckPlace?.id;
-    if (_flipController.isAnimating ||
-        _commitGlowController.isAnimating ||
-        placeId == null) {
+    if (_flipController.isAnimating || _isDecisionActive || placeId == null) {
       return;
     }
     if (isRight) {
@@ -1488,26 +1497,50 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       HapticFeedback.lightImpact();
     }
     setState(() {
-      _commitIsAdd = isRight;
-      _commitPlaceId = placeId;
+      _decisionIsAdd = isRight;
+      _decisionPlaceId = placeId;
     });
-    _commitGlowController.forward(from: 0.0);
+    _decisionController.forward(from: 0.0);
   }
 
-  void _onCommitGlowStatusChanged(AnimationStatus status) {
-    if (status != AnimationStatus.completed || !mounted) return;
-    final String? placeId = _commitPlaceId;
-    _commitPlaceId = null;
-    if (placeId == null || widget.viewModel.currentDeckPlace?.id != placeId) {
-      _commitGlowController.value = 0.0;
+  /// Örtüye dokunma: seçim geri alınır, örtü hızla kapanır, kart yerinde kalır.
+  void _cancelDecision() {
+    if (_decisionPlaceId == null || !_decisionController.isAnimating) return;
+    HapticFeedback.selectionClick();
+    _decisionPlaceId = null;
+    _decisionController.stop();
+    _decisionController.value =
+        math.min(_decisionController.value, decisionRevealFraction);
+    _decisionController.animateBack(
+      0.0,
+      duration: Duration(
+        milliseconds: (decisionCancelDuration.inMilliseconds *
+                (_decisionController.value / decisionRevealFraction))
+            .round()
+            .clamp(1, decisionCancelDuration.inMilliseconds),
+      ),
+    );
+  }
+
+  void _onDecisionStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted) {
+      // Geri alma bitti: butonlar tekrar etkin.
+      setState(() {});
       return;
     }
-    if (_commitIsAdd) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    final String? placeId = _decisionPlaceId;
+    _decisionPlaceId = null;
+    final bool isAdd = _decisionIsAdd;
+    _decisionController.value = 0.0;
+    if (placeId == null || widget.viewModel.currentDeckPlace?.id != placeId) {
+      return;
+    }
+    if (isAdd) {
       widget.viewModel.swipeCurrentPlaceRight();
     } else {
       widget.viewModel.swipeCurrentPlaceLeft();
     }
-    _commitGlowController.value = 0.0;
     if (widget.viewModel.didJustLoopUncategorized) {
       _triggerLoopNotice();
     }
@@ -1575,8 +1608,15 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final Color glowColor = discoveryDeckGlowColor(vm.deckPlaceCategory);
 
     // Kart: ön yüz / arka yüz, Y ekseninde perspektifli çevrilir.
+    final Color decisionColor = _decisionIsAdd
+        ? Theme.of(context).colorScheme.primary
+        : skipDecisionColor;
+
     final Widget flippingCard = AnimatedBuilder(
-      animation: _flipController,
+      animation: Listenable.merge(<Listenable>[
+        _flipController,
+        _decisionReveal,
+      ]),
       builder: (BuildContext context, _) {
         final double angle = _currentFlipAngle;
         final bool showBack = math.cos(angle) < 0;
@@ -1606,15 +1646,21 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           transform: Matrix4.identity()
             ..setEntry(3, 2, 0.0007)
             ..rotateY(angle),
-          // Kategoriye göre renklenen ortam ışığı kartla birlikte döner.
+          // Kategoriye göre renklenen ortam ışığı kartla birlikte döner;
+          // karar anında yeşil (ekle) / kırmızı (pas) ışımaya dönüşür.
           child: DecoratedBox(
             key: const ValueKey<String>('swipe-deck-ambient-glow'),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
-                  color: glowColor.withValues(alpha: 0.28),
-                  blurRadius: 28,
+                  color: Color.lerp(
+                    glowColor.withValues(alpha: 0.28),
+                    decisionColor.withValues(alpha: 0.75),
+                    _decisionReveal.value,
+                  )!,
+                  blurRadius: 28 + 36 * _decisionReveal.value,
+                  spreadRadius: 2 * _decisionReveal.value,
                 ),
               ],
             ),
@@ -1638,22 +1684,19 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           fit: StackFit.expand,
           children: [
             RepaintBoundary(child: flippingCard),
-            IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _commitGlow,
-                builder: (BuildContext context, _) {
-                  final double o = _commitGlow.value;
-                  if (o <= 0.0) return const SizedBox.shrink();
-                  final Color c = _commitIsAdd
-                      ? Theme.of(context).colorScheme.primary
-                      : skipGlowColor;
-                  return _CommitGlowOverlay(
-                    key: const ValueKey<String>('swipe-deck-commit-glow'),
-                    color: c,
-                    intensity: o,
-                  );
-                },
-              ),
+            AnimatedBuilder(
+              animation: _decisionReveal,
+              builder: (BuildContext context, _) {
+                final double t = _decisionReveal.value;
+                if (t <= 0.0) return const SizedBox.shrink();
+                return _DecisionVeil(
+                  key: const ValueKey<String>('swipe-deck-decision-veil'),
+                  isAdd: _decisionIsAdd,
+                  color: decisionColor,
+                  progress: t,
+                  onTap: _cancelDecision,
+                );
+              },
             ),
           ],
         ),
@@ -2341,37 +2384,131 @@ class _RouteSettingsSheetContentState
   }
 }
 
-/// Kartın içini kenarlardan merkeze doğru kaplayan renkli glow katmanı.
-class _CommitGlowOverlay extends StatelessWidget {
-  const _CommitGlowOverlay({
+/// Kartın kendi sınırları içinde açılan yarı saydam, bulanık karar örtüsü.
+///
+/// Dışarıdan kaymaz: kart alanında sabit durur ve görünür bölgesi menteşe
+/// kenarından büyür. Rotaya Ekle sağdan sola, Pas Geç soldan sağa açılır.
+/// Ortada ikon ve "Rotaya Eklendi" / "Pas Geçildi" bilgisi yer alır;
+/// dokunulursa [onTap] ile seçim geri alınır.
+class _DecisionVeil extends StatelessWidget {
+  const _DecisionVeil({
     super.key,
+    required this.isAdd,
     required this.color,
-    required this.intensity,
+    required this.progress,
+    required this.onTap,
   });
 
+  final bool isAdd;
   final Color color;
-  final double intensity;
+  final double progress;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final double o = intensity.clamp(0.0, 1.0);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: color.withValues(alpha: 0.9 * o), width: 2),
-          gradient: RadialGradient(
-            radius: 0.95,
-            colors: <Color>[
-              color.withValues(alpha: 0.22 * o),
-              color.withValues(alpha: 0.38 * o),
-              color.withValues(alpha: 0.7 * o),
-            ],
-            stops: const <double>[0.0, 0.6, 1.0],
+    final double t = progress.clamp(0.0, 1.0);
+    final double contentT = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
+    final Color onVeil =
+        ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+            ? Colors.white
+            : const Color(0xFF0B1A10);
+    return GestureDetector(
+      key: const ValueKey<String>('swipe-deck-decision-veil-tap'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: ClipRect(
+          clipper: _VeilRevealClipper(progress: t, fromRight: isAdd),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  radius: 1.0,
+                  colors: <Color>[
+                    color.withValues(alpha: 0.42),
+                    color.withValues(alpha: 0.62),
+                  ],
+                ),
+                border: Border.all(
+                  color: color.withValues(alpha: 0.9),
+                  width: 2,
+                ),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Center(
+                child: Opacity(
+                  opacity: contentT,
+                  child: Transform.scale(
+                    scale: 0.85 + 0.15 * contentT,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 76,
+                          height: 76,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: onVeil.withValues(alpha: 0.16),
+                            border: Border.all(
+                              color: onVeil.withValues(alpha: 0.55),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: PhosphorIcon(
+                            isAdd
+                                ? PhosphorIcons.mapPinPlus(
+                                    PhosphorIconsStyle.bold,
+                                  )
+                                : PhosphorIcons.x(PhosphorIconsStyle.bold),
+                            key: const ValueKey<String>(
+                              'swipe-deck-decision-icon',
+                            ),
+                            size: 36,
+                            color: onVeil,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          isAdd ? 'Rotaya Eklendi' : 'Pas Geçildi',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(
+                                color: onVeil,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Örtünün görünür bölgesi: menteşe kenarından [progress] oranında genişler.
+class _VeilRevealClipper extends CustomClipper<Rect> {
+  const _VeilRevealClipper({required this.progress, required this.fromRight});
+
+  final double progress;
+  final bool fromRight;
+
+  @override
+  Rect getClip(Size size) {
+    final double w = size.width * progress;
+    return fromRight
+        ? Rect.fromLTWH(size.width - w, 0, w, size.height)
+        : Rect.fromLTWH(0, 0, w, size.height);
+  }
+
+  @override
+  bool shouldReclip(_VeilRevealClipper oldClipper) =>
+      oldClipper.progress != progress || oldClipper.fromRight != fromRight;
 }
