@@ -45,28 +45,56 @@ int _thumbCount(WidgetTester tester) => find
     .evaluate()
     .length;
 
+double _thumbLeft(WidgetTester tester, String id) => tester
+    .getTopLeft(find.byKey(ValueKey<String>('swipe-deck-mini-thumb-$id')))
+    .dx;
+
 void main() {
-  testWidgets('mini yığın 3 ile sınırlı değil, sığdığı kadar mekan gösterir', (
+  testWidgets('tüm mekanlar dizilir, en yeni mekan öncekinin solunda', (
     tester,
   ) async {
     await _pump(tester, 375, 20);
     expect(tester.takeException(), isNull);
-    expect(_thumbCount(tester), greaterThan(3));
-    // En son eklenen mekan en solda.
-    expect(
-      find.byKey(const ValueKey<String>('swipe-deck-mini-thumb-p19')),
-      findsOneWidget,
-    );
+    expect(_thumbCount(tester), 20);
+    expect(_thumbLeft(tester, 'p19'), lessThan(_thumbLeft(tester, 'p18')));
+    expect(_thumbLeft(tester, 'p18'), lessThan(_thumbLeft(tester, 'p0')));
   });
 
-  testWidgets('az mekan varken hepsi görünür, dar ekranda taşma olmaz', (
+  testWidgets('yığın parmakla sola kaydırılınca eski mekanlar görünür', (
     tester,
   ) async {
-    await _pump(tester, 375, 5);
-    expect(_thumbCount(tester), 5);
-
-    await _pump(tester, 280, 20);
+    await _pump(tester, 375, 20);
+    final before = _thumbLeft(tester, 'p0');
+    await tester.drag(
+      find.byKey(const ValueKey<String>('swipe-deck-mini-deck-scroll')),
+      const Offset(-300, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_thumbLeft(tester, 'p0'), lessThan(before));
     expect(tester.takeException(), isNull);
-    expect(_thumbCount(tester), greaterThanOrEqualTo(1));
+  });
+
+  testWidgets('dokunma desteyi açar, dar ekranda taşma olmaz', (tester) async {
+    var taps = 0;
+    tester.view.physicalSize = const Size(280, 200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DiscoveryDeckTopBar(
+            selectedPlaces: [for (var i = 0; i < 20; i++) _place(i)],
+            isBatchOpen: false,
+            onToggleBatch: () => taps++,
+            onNextStep: () {},
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('swipe-deck-mini-thumb-p19')),
+    );
+    expect(taps, 1);
   });
 }
