@@ -2892,92 +2892,8 @@ void main() {
       },
     );
 
-    test(
-      'DoorSwingGeometry: p=0 kimlik, sağa kaydırmada menteşe sağ kenarda, sola kaydırmada sol kenarda, bükülme yok',
-      () {
-        const Size stageSize = Size(400.0, 800.0);
-        const double w = 400.0;
-        const double h = 800.0;
-
-        Offset project(Matrix4 m, Offset o) =>
-            MatrixUtils.transformPoint(m, o);
-
-        for (final int dir in <int>[-1, 0, 1]) {
-          expect(
-            DoorSwingGeometry.buildTransformMatrix(
-              size: stageSize,
-              progress: 0.0,
-              direction: dir,
-            ),
-            Matrix4.identity(),
-          );
-        }
-        expect(
-          DoorSwingGeometry.buildTransformMatrix(
-            size: stageSize,
-            progress: 0.5,
-            direction: 0,
-          ),
-          Matrix4.identity(),
-        );
-
-        // Sağa: menteşe (sağ kenar) sabit kalır, sol kenar sağa doğru savrulur
-        final Matrix4 right = DoorSwingGeometry.buildTransformMatrix(
-          size: stageSize,
-          progress: 0.5,
-          direction: 1,
-        );
-        final Offset rightHingeTop = project(right, const Offset(w, 0.0));
-        final Offset rightHingeBottom = project(right, const Offset(w, h));
-        expect(rightHingeTop.dx, closeTo(w, 0.001));
-        expect(rightHingeTop.dy, closeTo(0.0, 0.001));
-        expect(rightHingeBottom.dy, closeTo(h, 0.001));
-        final Offset rightFreeTop = project(right, const Offset(0.0, 0.0));
-        final Offset rightFreeMid = project(right, const Offset(0.0, h * 0.5));
-        expect(rightFreeTop.dx, greaterThan(0.0));
-        expect(rightFreeTop.dx, lessThan(w));
-        // Serbest kenar uzaklaşır (perspektifte kısalır) ve düz kalır
-        expect(rightFreeTop.dy, greaterThan(0.0));
-        expect(rightFreeMid.dy, closeTo(h * 0.5, 0.001));
-        final Offset rightQuarter = project(right, const Offset(w * 0.5, 0.0));
-        expect(rightQuarter.dx, greaterThan(rightFreeTop.dx));
-        expect(rightQuarter.dx, lessThan(w));
-
-        // Daha fazla ilerleme -> kapı daha çok açılır
-        final Matrix4 rightMore = DoorSwingGeometry.buildTransformMatrix(
-          size: stageSize,
-          progress: 0.8,
-          direction: 1,
-        );
-        expect(
-          project(rightMore, const Offset(0.0, 0.0)).dx,
-          greaterThan(rightFreeTop.dx),
-        );
-
-        // Sola: tam ayna simetrisi, menteşe sol kenarda
-        final Matrix4 left = DoorSwingGeometry.buildTransformMatrix(
-          size: stageSize,
-          progress: 0.5,
-          direction: -1,
-        );
-        expect(project(left, const Offset(0.0, 0.0)).dx, closeTo(0.0, 0.001));
-        final Offset leftFreeTop = project(left, const Offset(w, 0.0));
-        expect(leftFreeTop.dx, closeTo(w - rightFreeTop.dx, 0.001));
-        expect(leftFreeTop.dy, closeTo(rightFreeTop.dy, 0.001));
-
-        expect(
-          DoorSwingGeometry.swingAngle(progress: 1.0, direction: 1),
-          closeTo(DoorSwingGeometry.maxSwingAngle, 1e-9),
-        );
-        expect(
-          DoorSwingGeometry.swingAngle(progress: 1.0, direction: -1),
-          closeTo(-DoorSwingGeometry.maxSwingAngle, 1e-9),
-        );
-      },
-    );
-
     testWidgets(
-      'Swipe & Pick (Flip-to-Detail): yatay kaydırma ve isme dokunma kartı çevirir, arka yüzde dikey kaydırma kapalıdır, Pas Geç / Rotaya Ekle kapı animasyonuyla kartı atar',
+      'Swipe & Pick (Flip-to-Detail): yatay kaydırma ve isme dokunma kartı çevirir, arka yüzde dikey kaydırma kapalıdır, Pas Geç / Rotaya Ekle kartı animasyonsuz atar, sıradaki mekan ease-in ile gelir',
       (WidgetTester tester) async {
         final viewModel = RouteBuilderViewModel();
         viewModel.toggleCountrySelection(findCountryByCode('GB'));
@@ -2998,9 +2914,11 @@ void main() {
         final cardFinder = find.byKey(
           const ValueKey<String>('swipe-deck-stage-card'),
         );
-        final doorFinder = find.byKey(
-          const ValueKey<String>('swipe-deck-door-swing'),
+        final fadeFinder = find.byKey(
+          const ValueKey<String>('swipe-deck-card-fade'),
         );
+        double cardOpacity() =>
+            tester.widget<FadeTransition>(fadeFinder).opacity.value;
         final backFaceFinder = find.byKey(
           const ValueKey<String>('swipe-card-back-face'),
         );
@@ -3016,8 +2934,9 @@ void main() {
           expect(find.byKey(ValueKey<String>(key)), findsNothing, reason: key);
         }
         expect(find.byType(SnapshotWidget), findsNothing);
-        expect(doorFinder, findsOneWidget);
-        expect(tester.widget<DoorSwingCard>(doorFinder).progress, 0.0);
+        expect(find.byKey(const ValueKey<String>('swipe-deck-door-swing')),
+            findsNothing);
+        expect(cardOpacity(), 1.0);
         expect(find.text('Big Ben'), findsOneWidget);
 
         // 1. Eşik altı yatay kaydırma kartı çevirmez
@@ -3064,28 +2983,27 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('place-detail-add-to-route')),
         );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 90));
-        final door = tester.widget<DoorSwingCard>(doorFinder);
-        expect(door.direction, 1);
-        expect(door.progress, greaterThan(0.0));
-        await tester.pumpAndSettle();
-
+        // Kapı / çıkış animasyonu yok: mekan anında değişir
         expect(viewModel.selectedDeckPlaces.single.name, 'Big Ben');
+        await tester.pump();
+        expect(find.text('Tower Bridge'), findsOneWidget);
+        expect(find.text('Big Ben'), findsNothing);
+        // Sıradaki kart ease-in ile belirir: başta yavaş, sonda hızlı
+        expect(cardOpacity(), 0.0);
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(cardOpacity(), closeTo(Curves.easeIn.transform(0.5), 0.02));
+        expect(cardOpacity(), lessThan(0.5));
+        await tester.pumpAndSettle();
+        expect(cardOpacity(), 1.0);
         // Yeni mekan her zaman ön yüzden başlar
         expect(backFaceFinder, findsNothing);
-        expect(find.text('Tower Bridge'), findsOneWidget);
-        expect(tester.widget<DoorSwingCard>(doorFinder).progress, 0.0);
 
         // 6. Ön yüzdeki X butonu kartı sola (-1) atar
         await tester.tap(
           find.byKey(const ValueKey<String>('swipe-card-skip-button')),
         );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 90));
-        expect(tester.widget<DoorSwingCard>(doorFinder).direction, -1);
-        await tester.pumpAndSettle();
         expect(viewModel.dismissedDeckPlaces.single.name, 'Tower Bridge');
+        await tester.pumpAndSettle();
 
         // 7. Kategori hapı seçimi VM'ye yansır
         await tester.tap(
