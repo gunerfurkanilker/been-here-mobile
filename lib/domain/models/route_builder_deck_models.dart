@@ -32,13 +32,19 @@ enum RouteDeckSourceMode {
   }
 }
 
-/// Keşif destesi kategori hapları. Backend `GET /routes/discovery-deck`
-/// `ui_category` filtresiyle birebir eşleşir; konaklama desteye hiç girmediği
-/// için listede yer almaz.
+/// Keşif destesi kategori seçimi (Stitch "Discovery Deck" tasarımı).
+/// Backend `GET /routes/discovery-deck?mode=PLACES` `deck_categories`
+/// filtresiyle birebir eşleşir (mekanın Google türlerinden türetilir).
+/// Çoklu seçilebilir; hiçbiri seçili değilse "Tümü" geçerlidir.
 enum DeckPlaceCategory {
-  destination('DESTINATION', 'Gezilecek Yerler'),
-  food('FOOD', 'Yeme & İçme'),
-  activity('ACTIVITY', 'Aktivite');
+  museumArt('MUSEUM_ART', 'Müze & Sanat'),
+  cafePastry('CAFE_PASTRY', 'Kafe & Pastane'),
+  historic('HISTORIC', 'Tarihi Mekan'),
+  scenic('SCENIC', 'Manzara'),
+  parkNature('PARK_NATURE', 'Park & Doğa'),
+  restaurant('RESTAURANT', 'Restoran'),
+  market('MARKET', 'Çarşı & Pazar'),
+  nightlife('NIGHTLIFE', 'Gece & Etkinlik');
 
   const DeckPlaceCategory(this.apiValue, this.label);
   final String apiValue;

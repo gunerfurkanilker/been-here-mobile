@@ -20,6 +20,8 @@ import 'place_detail_sheet_sections.dart';
 // - Arka yüz: mekan detayı (kategori, puan, süre/kapanış, özet, fotoğraflar,
 //   adres & bugünkü saatler, Pas Geç / Rotaya Ekle)
 // - Mini kart seçki katmanı: Seçilenler / Seçilmeyenler 3 sütunlu ızgara
+// - Kategori katmanı: ızgara butonuyla açılan 2 sütunlu "Kategoriler" paneli
+//   (çoklu seçim, Temizle / Uygula)
 // Backend'de karşılığı olmayan tasarım öğeleri (flaglenen mekanlar butonu,
 // "Ortam: İç Mekan" metriği) bilinçli olarak eklenmedi.
 // =============================================================================
@@ -31,16 +33,28 @@ const Color _scrim = Color(0xFF090B12);
 /// Vurgu (primary) zemin üstündeki koyu metin/ikon rengi.
 const Color _onAccent = Color(0xFF1B2416);
 
-/// Kategoriye göre kartın arkasındaki ortam ışığı rengi.
-Color discoveryDeckGlowColor(DeckPlaceCategory? category) {
+/// Tasarımdaki kategori ikonları (Material Symbols karşılığı Phosphor).
+PhosphorIconData discoveryDeckCategoryIcon(
+  DeckPlaceCategory category, {
+  PhosphorIconsStyle style = PhosphorIconsStyle.regular,
+}) {
   switch (category) {
-    case DeckPlaceCategory.food:
-      return const Color(0xFFF2B66D);
-    case DeckPlaceCategory.activity:
-      return const Color(0xFF7CC4F2);
-    case DeckPlaceCategory.destination:
-    case null:
-      return BeenHereColors.primaryCompass;
+    case DeckPlaceCategory.museumArt:
+      return PhosphorIcons.bank(style);
+    case DeckPlaceCategory.cafePastry:
+      return PhosphorIcons.coffee(style);
+    case DeckPlaceCategory.historic:
+      return PhosphorIcons.castleTurret(style);
+    case DeckPlaceCategory.scenic:
+      return PhosphorIcons.mountains(style);
+    case DeckPlaceCategory.parkNature:
+      return PhosphorIcons.tree(style);
+    case DeckPlaceCategory.restaurant:
+      return PhosphorIcons.forkKnife(style);
+    case DeckPlaceCategory.market:
+      return PhosphorIcons.storefront(style);
+    case DeckPlaceCategory.nightlife:
+      return PhosphorIcons.martini(style);
   }
 }
 
@@ -440,6 +454,8 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
     required this.emptyState,
     required this.onOpenFilters,
     required this.onOpenSearch,
+    required this.onToggleCategories,
+    this.isCategoryOverlayOpen = false,
     required this.onUndo,
     required this.onFlip,
     required this.onSkip,
@@ -453,6 +469,10 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
   final Widget emptyState;
   final VoidCallback onOpenFilters;
   final VoidCallback onOpenSearch;
+
+  /// Pill satırının solundaki ızgara butonu: "Kategoriler" katmanını açar/kapatır.
+  final VoidCallback onToggleCategories;
+  final bool isCategoryOverlayOpen;
   final VoidCallback onUndo;
   final VoidCallback onFlip;
   final VoidCallback onSkip;
@@ -549,34 +569,85 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
   }
 
   Widget _buildCategoryPills() {
-    final active = viewModel.deckPlaceCategory;
-    void select(DeckPlaceCategory? value) {
-      HapticFeedback.selectionClick();
-      viewModel.setDeckPlaceCategory(value);
-    }
+    final vm = viewModel;
+    final hasSelection = vm.deckPlaceCategories.isNotEmpty;
 
     return SizedBox(
       height: 34,
-      child: ListView(
-        key: const ValueKey<String>('swipe-deck-category-pills'),
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
+      child: Row(
         children: [
-          _CategoryPill(
-            key: const ValueKey<String>('swipe-deck-category-all'),
-            label: 'Tümü',
-            isActive: active == null,
-            onTap: () => select(null),
-          ),
-          for (final c in DeckPlaceCategory.values) ...[
-            const SizedBox(width: 8),
-            _CategoryPill(
-              key: ValueKey<String>('swipe-deck-category-${c.name}'),
-              label: c.label,
-              isActive: active == c,
-              onTap: () => select(c),
+          Semantics(
+            button: true,
+            expanded: isCategoryOverlayOpen,
+            label: 'Tüm kategorileri gör',
+            child: Tooltip(
+              message: 'Tüm Kategoriler',
+              child: Material(
+                color: isCategoryOverlayOpen
+                    ? BeenHereColors.primaryCompass
+                    : _glassFill,
+                shape: CircleBorder(
+                  side: BorderSide(
+                    color: isCategoryOverlayOpen
+                        ? Colors.transparent
+                        : Colors.white.withValues(alpha: 0.15),
+                  ),
+                ),
+                child: InkWell(
+                  key: const ValueKey<String>('swipe-deck-category-grid-button'),
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    onToggleCategories();
+                  },
+                  child: SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: Center(
+                      child: PhosphorIcon(
+                        PhosphorIcons.squaresFour(PhosphorIconsStyle.bold),
+                        size: 17,
+                        color: isCategoryOverlayOpen ? _onAccent : Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ],
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ListView(
+              key: const ValueKey<String>('swipe-deck-category-pills'),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              children: [
+                // Tasarım: "Tümü" hapı yalnızca hiçbir kategori seçili değilken görünür.
+                if (!hasSelection) ...[
+                  _CategoryPill(
+                    key: const ValueKey<String>('swipe-deck-category-all'),
+                    label: 'Tümü',
+                    isActive: true,
+                    onTap: () => HapticFeedback.selectionClick(),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                for (final c in DeckPlaceCategory.values) ...[
+                  _CategoryPill(
+                    key: ValueKey<String>('swipe-deck-category-${c.name}'),
+                    label: c.label,
+                    isActive: vm.isDeckPlaceCategorySelected(c),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      vm.toggleDeckPlaceCategory(c);
+                    },
+                  ),
+                  if (c != DeckPlaceCategory.values.last)
+                    const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -764,6 +835,311 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // MİNİ KART SEÇKİ KATMANI (Seçilenler / Seçilmeyenler)
 // -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// KATEGORİ KATMANI: Tüm kategoriler 2 sütunlu ızgara (çoklu seçim)
+// -----------------------------------------------------------------------------
+
+class DiscoveryDeckCategoryOverlay extends StatefulWidget {
+  const DiscoveryDeckCategoryOverlay({
+    super.key,
+    required this.initialSelection,
+    required this.onApply,
+    required this.onClose,
+  });
+
+  /// Katman açıldığındaki seçim (boş = Tümü).
+  final Iterable<DeckPlaceCategory> initialSelection;
+
+  /// "Uygula": taslak seçimi desteye uygular (boş küme = Tümü).
+  final ValueChanged<Set<DeckPlaceCategory>> onApply;
+
+  /// Kapat (X): taslak seçim uygulanmadan katman kapanır.
+  final VoidCallback onClose;
+
+  @override
+  State<DiscoveryDeckCategoryOverlay> createState() =>
+      _DiscoveryDeckCategoryOverlayState();
+}
+
+class _DiscoveryDeckCategoryOverlayState
+    extends State<DiscoveryDeckCategoryOverlay> {
+  late final Set<DeckPlaceCategory> _draft = Set<DeckPlaceCategory>.of(
+    widget.initialSelection,
+  );
+
+  void _toggle(DeckPlaceCategory category) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_draft.remove(category)) _draft.add(category);
+    });
+  }
+
+  void _selectAll() {
+    HapticFeedback.selectionClick();
+    setState(_draft.clear);
+  }
+
+  Widget _card({
+    required Key key,
+    required String label,
+    required PhosphorIconData icon,
+    required PhosphorIconData activeIcon,
+    required bool isActive,
+    required VoidCallback onTap,
+  }) {
+    final primary = BeenHereColors.primary;
+    return Semantics(
+      button: true,
+      selected: isActive,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        color: isActive
+            ? BeenHereColors.primaryContainer.withValues(alpha: 0.15)
+            : BeenHereColors.surfaceContainerHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isActive
+                ? primary.withValues(alpha: 0.6)
+                : BeenHereColors.outlineVariant,
+          ),
+        ),
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? BeenHereColors.primaryContainer
+                        : BeenHereColors.surfaceContainer,
+                    shape: BoxShape.circle,
+                    border: isActive
+                        ? null
+                        : Border.all(color: BeenHereColors.outlineVariant),
+                  ),
+                  alignment: Alignment.center,
+                  child: PhosphorIcon(
+                    isActive ? activeIcon : icon,
+                    size: 18,
+                    color: isActive
+                        ? BeenHereColors.onPrimaryContainer
+                        : primary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: BeenHereColors.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = _draft.length;
+    final isAll = count == 0;
+
+    final cards = <Widget>[
+      _card(
+        key: const ValueKey<String>('swipe-deck-category-card-all'),
+        label: 'Tümü',
+        icon: PhosphorIcons.checks(PhosphorIconsStyle.bold),
+        activeIcon: PhosphorIcons.checks(PhosphorIconsStyle.bold),
+        isActive: isAll,
+        onTap: _selectAll,
+      ),
+      for (final c in DeckPlaceCategory.values)
+        _card(
+          key: ValueKey<String>('swipe-deck-category-card-${c.name}'),
+          label: c.label,
+          icon: discoveryDeckCategoryIcon(c),
+          activeIcon: discoveryDeckCategoryIcon(
+            c,
+            style: PhosphorIconsStyle.fill,
+          ),
+          isActive: _draft.contains(c),
+          onTap: () => _toggle(c),
+        ),
+    ];
+
+    return ClipRRect(
+      key: const ValueKey<String>('swipe-deck-category-overlay'),
+      borderRadius: BorderRadius.circular(24),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          color: BeenHereColors.surface.withValues(alpha: 0.95),
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Kategoriler',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: BeenHereColors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isAll ? 'Tümü seçili' : '$count kategori seçili',
+                          key: const ValueKey<String>(
+                            'swipe-deck-category-selected-count',
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: BeenHereColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Semantics(
+                    button: true,
+                    label: 'Kategoriler panelini kapat',
+                    child: Material(
+                      color: BeenHereColors.surfaceContainer,
+                      shape: CircleBorder(
+                        side: BorderSide(color: BeenHereColors.outlineVariant),
+                      ),
+                      child: InkWell(
+                        key: const ValueKey<String>(
+                          'swipe-deck-category-close',
+                        ),
+                        customBorder: const CircleBorder(),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          widget.onClose();
+                        },
+                        child: SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Center(
+                            child: PhosphorIcon(
+                              PhosphorIcons.x(PhosphorIconsStyle.bold),
+                              size: 15,
+                              color: BeenHereColors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Expanded(
+                child: GridView.count(
+                  key: const ValueKey<String>('swipe-deck-category-grid'),
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.55,
+                  padding: EdgeInsets.zero,
+                  physics: const BouncingScrollPhysics(),
+                  children: cards,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.only(top: 8),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: BeenHereColors.outlineVariant),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: OutlinedButton(
+                        key: const ValueKey<String>(
+                          'swipe-deck-category-clear',
+                        ),
+                        onPressed: _selectAll,
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: BeenHereColors.surfaceContainerHigh,
+                          foregroundColor: BeenHereColors.onSurface,
+                          side: BorderSide(
+                            color: BeenHereColors.outlineVariant,
+                          ),
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        child: const Text(
+                          'Temizle',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 3,
+                      child: FilledButton(
+                        key: const ValueKey<String>(
+                          'swipe-deck-category-apply',
+                        ),
+                        onPressed: () {
+                          HapticFeedback.mediumImpact();
+                          widget.onApply(Set<DeckPlaceCategory>.of(_draft));
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: BeenHereColors.primaryContainer,
+                          foregroundColor: BeenHereColors.onPrimaryContainer,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        child: Text(
+                          isAll ? 'Uygula (Tümü)' : 'Uygula ($count)',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class DiscoveryDeckBatchOverlay extends StatelessWidget {
   const DiscoveryDeckBatchOverlay({

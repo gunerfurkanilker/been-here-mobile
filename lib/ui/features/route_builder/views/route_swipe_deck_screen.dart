@@ -721,6 +721,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
 
   /// Üstteki mini kartlarla açılan "Seçilenler / Seçilmeyenler" katmanı.
   bool _isBatchOverlayOpen = false;
+  bool _isCategoryOverlayOpen = false;
   bool _batchShowsSelected = true;
 
   @override
@@ -1463,6 +1464,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     HapticFeedback.selectionClick();
     setState(() {
       _isBatchOverlayOpen = false;
+      _isCategoryOverlayOpen = false;
       _flipFromAngle = _flipToAngle;
       _flipToAngle = _flipToAngle + (direction >= 0 ? math.pi : -math.pi);
     });
@@ -1550,7 +1552,18 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     HapticFeedback.selectionClick();
     setState(() {
       _isBatchOverlayOpen = open;
-      if (open) _batchShowsSelected = true;
+      if (open) {
+        _batchShowsSelected = true;
+        _isCategoryOverlayOpen = false;
+      }
+    });
+  }
+
+  /// Tasarım: kategori katmanı açılınca mini kart seçki katmanı kapanır.
+  void _setCategoryOverlayOpen(bool open) {
+    setState(() {
+      _isCategoryOverlayOpen = open;
+      if (open) _isBatchOverlayOpen = false;
     });
   }
 
@@ -1596,6 +1609,9 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       emptyState: _buildEmptyStateBody(context),
       onOpenFilters: () => _showRouteSettingsSheet(context),
       onOpenSearch: () => _showManualPlaceSearchSheet(context),
+      isCategoryOverlayOpen: _isCategoryOverlayOpen,
+      onToggleCategories: () =>
+          _setCategoryOverlayOpen(!_isCategoryOverlayOpen),
       onUndo: () {
         HapticFeedback.lightImpact();
         vm.undoLastSwipe();
@@ -1605,7 +1621,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       onAdd: () => _commitCurrentPlace(isRight: true),
     );
 
-    final Color glowColor = discoveryDeckGlowColor(vm.deckPlaceCategory);
+    final Color glowColor = BeenHereColors.primaryCompass;
 
     // Kart: ön yüz / arka yüz, Y ekseninde perspektifli çevrilir.
     final Color decisionColor = _decisionIsAdd
@@ -1646,7 +1662,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           transform: Matrix4.identity()
             ..setEntry(3, 2, 0.0007)
             ..rotateY(angle),
-          // Kategoriye göre renklenen ortam ışığı kartla birlikte döner;
+          // Ortam ışığı kartla birlikte döner;
           // karar anında yeşil (ekle) / kırmızı (pas) ışımaya dönüşür.
           child: DecoratedBox(
             key: const ValueKey<String>('swipe-deck-ambient-glow'),
@@ -1725,6 +1741,19 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                 fit: StackFit.expand,
                 children: [
                   cardStage,
+
+                  // Kategoriler katmanı (kart üstündeki ızgara butonuyla açılır)
+                  if (_isCategoryOverlayOpen)
+                    Positioned.fill(
+                      child: DiscoveryDeckCategoryOverlay(
+                        initialSelection: vm.deckPlaceCategories,
+                        onApply: (Set<DeckPlaceCategory> selection) {
+                          _setCategoryOverlayOpen(false);
+                          vm.setDeckPlaceCategories(selection);
+                        },
+                        onClose: () => _setCategoryOverlayOpen(false),
+                      ),
+                    ),
 
                   // Mini kart seçki katmanı (üstteki mini kartlarla açılır)
                   if (_isBatchOverlayOpen)

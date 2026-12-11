@@ -23,6 +23,7 @@ class RoutesApiService {
     Iterable<String>? travelerIds,
     String? query,
     String? uiCategory,
+    Iterable<String>? deckCategories,
     String sort = 'RANDOM',
     String lang = 'tr',
     int limit = 40,
@@ -42,6 +43,11 @@ class RoutesApiService {
         .map((t) => t.trim())
         .where((t) => t.isNotEmpty)
         .toList(growable: false);
+    final cleanedDeckCategories = (deckCategories ?? const <String>[])
+        .map((c) => c.trim().toUpperCase())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
     final trimmedQuery = query?.trim() ?? '';
     final normalizedSort =
         sort.trim().toUpperCase() == 'HYPE' ? 'HYPE' : 'RANDOM';
@@ -59,6 +65,8 @@ class RoutesApiService {
       if (trimmedQuery.isNotEmpty) 'q': trimmedQuery,
       if (uiCategory != null && uiCategory.trim().isNotEmpty)
         'ui_category': uiCategory.trim().toUpperCase(),
+      if (cleanedDeckCategories.isNotEmpty)
+        'deck_categories': cleanedDeckCategories.join(','),
       'limit': limit.clamp(1, 50),
     };
 
