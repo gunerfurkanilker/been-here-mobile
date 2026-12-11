@@ -3073,17 +3073,129 @@ void main() {
         await tester.pumpAndSettle();
         expect(viewModel.dismissedDeckPlaces.single.name, 'Tower Bridge');
 
-        // 7. Kategori hapı seçimi VM'ye yansır
-        await tester.tap(
-          find.byKey(const ValueKey<String>('swipe-deck-category-food')),
-        );
-        await tester.pumpAndSettle();
-        expect(viewModel.deckPlaceCategory, DeckPlaceCategory.food);
-        await tester.tap(
+        // 7. Kategori hapları çoklu seçimlidir; "Tümü" yalnızca seçim yokken görünür
+        expect(
           find.byKey(const ValueKey<String>('swipe-deck-category-all')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-museumArt')),
         );
         await tester.pumpAndSettle();
-        expect(viewModel.deckPlaceCategory, isNull);
+        expect(viewModel.deckPlaceCategories, [DeckPlaceCategory.museumArt]);
+        expect(
+          find.byKey(const ValueKey<String>('swipe-deck-category-all')),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-cafePastry')),
+        );
+        await tester.pumpAndSettle();
+        expect(viewModel.deckPlaceCategories, [
+          DeckPlaceCategory.museumArt,
+          DeckPlaceCategory.cafePastry,
+        ]);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-museumArt')),
+        );
+        await tester.pumpAndSettle();
+        expect(viewModel.deckPlaceCategories, [DeckPlaceCategory.cafePastry]);
+
+      },
+    );
+
+    testWidgets(
+      'Keşif destesi: ızgara butonu "Kategoriler" katmanını açar; taslak seçim X ile atılır, Uygula ile desteye yansır, Temizle Tümü yapar',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(393, 852);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final viewModel = RouteBuilderViewModel();
+        viewModel.toggleCountrySelection(findCountryByCode('GB'));
+        viewModel.goToStep(RouteWizardStep.travelers);
+        viewModel.enterRouteCreationFlow();
+        viewModel.openOriginalRouteSwipeDeck();
+        viewModel.toggleDeckPlaceCategory(DeckPlaceCategory.cafePastry);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BeenHereTheme.darkTheme,
+            home: Scaffold(
+              body: RouteBuilderScreen(viewModel: viewModel),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Izgara butonu "Kategoriler" katmanını açar; seçim taslaktır,
+        // X ile kapatınca uygulanmaz, Uygula ile desteye yansır.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-grid-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-deck-category-overlay')),
+          findsOneWidget,
+        );
+        expect(find.text('1 kategori seçili'), findsOneWidget);
+        expect(find.text('Uygula (1)'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-card-historic')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2 kategori seçili'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-close')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-deck-category-overlay')),
+          findsNothing,
+        );
+        expect(viewModel.deckPlaceCategories, [DeckPlaceCategory.cafePastry]);
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-grid-button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-card-scenic')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-apply')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-deck-category-overlay')),
+          findsNothing,
+        );
+        expect(viewModel.deckPlaceCategories, [
+          DeckPlaceCategory.cafePastry,
+          DeckPlaceCategory.scenic,
+        ]);
+
+        // Temizle + Uygula → Tümü
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-grid-button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-clear')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Tümü seçili'), findsOneWidget);
+        expect(find.text('Uygula (Tümü)'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('swipe-deck-category-apply')),
+        );
+        await tester.pumpAndSettle();
+        expect(viewModel.deckPlaceCategories, isEmpty);
+        expect(
+          find.byKey(const ValueKey<String>('swipe-deck-category-all')),
+          findsOneWidget,
+        );
       },
     );
 
@@ -5247,6 +5359,28 @@ void main() {
           expect(reqUri.queryParameters['countries'], 'TR');
           expect(reqUri.queryParameters['cities'], 'İzmir');
           expect(reqUri.queryParameters['source_modes'], 'ORIGINAL_ROUTE');
+          expect(reqUri.queryParameters.containsKey('deck_categories'), isFalse);
+
+          // Kategori çoklu seçimi `deck_categories` ile (enum sırasıyla) gönderilir
+          vm.setDeckPlaceCategories(<DeckPlaceCategory>{
+            DeckPlaceCategory.nightlife,
+            DeckPlaceCategory.museumArt,
+          });
+          await Future<void>.delayed(Duration.zero);
+          await Future<void>.delayed(Duration.zero);
+          expect(capturedUris.length, 2);
+          expect(
+            capturedUris.last.queryParameters['deck_categories'],
+            'MUSEUM_ART,NIGHTLIFE',
+          );
+          expect(capturedUris.last.queryParameters.containsKey('ui_category'), isFalse);
+          // Aynı seçim tekrar uygulanınca yeniden yüklenmez
+          vm.setDeckPlaceCategories(<DeckPlaceCategory>{
+            DeckPlaceCategory.museumArt,
+            DeckPlaceCategory.nightlife,
+          });
+          await Future<void>.delayed(Duration.zero);
+          expect(capturedUris.length, 2);
 
           // Backend'in RANDOM sırası aynen korunur (Big Ben/hero sabitlemesi yok)
           expect(vm.remainingDeckPlaces.length, 2);

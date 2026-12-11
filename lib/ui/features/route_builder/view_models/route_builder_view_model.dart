@@ -5723,14 +5723,35 @@ class RouteBuilderViewModel extends ChangeNotifier
   bool get hasLoadedRemoteSwipeDeck => _hasLoadedRemoteSwipeDeck;
   int _swipeDeckLoadGeneration = 0;
 
-  /// Keşif destesi kartındaki kategori hapı (`null` = Tümü).
-  DeckPlaceCategory? _deckPlaceCategory;
-  DeckPlaceCategory? get deckPlaceCategory => _deckPlaceCategory;
+  /// Keşif destesindeki seçili kategoriler (boş = Tümü). Çoklu seçimlidir.
+  final Set<DeckPlaceCategory> _deckPlaceCategories = <DeckPlaceCategory>{};
 
-  /// Kategori hapı değişince deste backend'den `ui_category` ile yeniden yüklenir.
-  void setDeckPlaceCategory(DeckPlaceCategory? category) {
-    if (_deckPlaceCategory == category) return;
-    _deckPlaceCategory = category;
+  /// Seçili kategoriler, enum sırasıyla.
+  List<DeckPlaceCategory> get deckPlaceCategories => DeckPlaceCategory.values
+      .where(_deckPlaceCategories.contains)
+      .toList(growable: false);
+
+  bool isDeckPlaceCategorySelected(DeckPlaceCategory category) =>
+      _deckPlaceCategories.contains(category);
+
+  /// Kart üstündeki hap: kategoriyi seçer / seçimden çıkarır.
+  void toggleDeckPlaceCategory(DeckPlaceCategory category) {
+    final next = Set<DeckPlaceCategory>.of(_deckPlaceCategories);
+    if (!next.remove(category)) next.add(category);
+    setDeckPlaceCategories(next);
+  }
+
+  /// Seçimi topluca uygular (boş küme = Tümü). Değişince deste backend'den
+  /// `deck_categories` ile yeniden yüklenir.
+  void setDeckPlaceCategories(Iterable<DeckPlaceCategory> categories) {
+    final next = Set<DeckPlaceCategory>.of(categories);
+    if (next.length == _deckPlaceCategories.length &&
+        next.containsAll(_deckPlaceCategories)) {
+      return;
+    }
+    _deckPlaceCategories
+      ..clear()
+      ..addAll(next);
     notifyListeners();
     if (isSwipeDeckRemoteEnabled) {
       unawaited(loadSwipeDeckPlaces());
@@ -6508,7 +6529,7 @@ class RouteBuilderViewModel extends ChangeNotifier
         cities: effectiveSelectedCityNames,
         sourceModes: _activeDeckSourceModes,
         travelerIds: _resolveSelectedTravelerApiTokens(),
-        uiCategory: _deckPlaceCategory?.apiValue,
+        deckCategories: deckPlaceCategories.map((c) => c.apiValue),
         sort: 'RANDOM',
         lang: lang,
         limit: 40,
