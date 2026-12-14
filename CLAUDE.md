@@ -18,8 +18,6 @@ Flutter uygulaması (`http` paketi, ChangeNotifier tabanlı view model'ler). Bac
 | Mekan kartları | `search/views/place_discovery_card.dart`, `search/views/place_discovery_compact_card.dart` | |
 | Rota oluşturma (pusula sekmesi) | `route_builder/views/route_builder_screen.dart` → `route_swipe_deck_screen.dart` | `route_builder/view_models/route_builder_view_model.dart` (çok büyük, `RouteCreationStage`, `RouteWizardStep`) |
 
-`home/views/published_route_card.dart` ve `home/views/fullscreen_swipe_route_card.dart` şu an hiçbir ekranda kullanılmıyor.
-
 ### Rota oluşturma aşamaları (`lib/ui/features/route_builder/views/`)
 `route_swipe_deck_screen.dart`, `RouteCreationStage` değerine göre aşamayı seçer:
 - `modeSelection`: aynı dosyada `_RouteModeSelectionStageView`. `privateToursRedirect`: `_PrivateToursRedirectStageView`.
@@ -34,7 +32,7 @@ Flutter uygulaması (`http` paketi, ChangeNotifier tabanlı view model'ler). Bac
 ## Ortak widget'lar ve filtreler (`lib/ui/core/`)
 - `widgets/geography_tree_filter_bar.dart`: ana sayfa ve mekan aramadaki ortak arama çubuğu + filtre hapları; tam ekran panel `widgets/been_here_search_panel.dart`.
 - `filters/been_here_search_filter_controller.dart`: bu ikisinin view model sözleşmesi (interface); `filters/geography_tree_filter_mixin.dart` ortak uygulaması.
-- `widgets/glowing_live_tracker_button.dart`: kabuktaki canlı takip butonu. `widgets/animated_compass_fab.dart` şu an kullanılmıyor.
+- `widgets/glowing_live_tracker_button.dart`: kabuktaki canlı takip butonu.
 
 ## Tema, renk, ikon, font
 - `lib/ui/core/theme/been_here_theme.dart`: sabit paletler `BeenHereDarkColors`, `BeenHereLightColors`, `BeenHereBrandColors`; koda **`BeenHereColors.<rol>`** ile eriş (temaya göre dinamik, Material 3 rol isimlerini tercih et). `BeenHereThemeController.instance` açık/koyu modu tutar; `BeenHereTheme.lightTheme/darkTheme`.

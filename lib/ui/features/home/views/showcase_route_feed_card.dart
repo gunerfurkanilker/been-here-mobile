@@ -10,9 +10,6 @@ import '../../../core/theme/been_here_theme.dart';
 ///   - Fotoğrafın hemen altında ortalanmış aktif `Mekan Adı` ve `Ülke, Şehir`
 ///   - Onun hemen altında, kartın aşağı doğru bombelenen kavisli alt sınırının
 ///     içerisinde ortalanmış `Gezi Başlık` ve `Gezgin Adı`
-///
-/// Not: Eski `FullscreenSwipeRouteCard` ve `PublishedRouteCard` bileşenleri
-/// silinmeden kendi dosyalarında korunmaktadır.
 class ShowcaseRouteFeedCard extends StatefulWidget {
   const ShowcaseRouteFeedCard({
     super.key,

@@ -13,9 +13,7 @@ import 'package:been_here_mobile/ui/core/theme/been_here_theme.dart';
 import 'package:been_here_mobile/ui/core/widgets/been_here_search_panel.dart';
 import 'package:been_here_mobile/ui/core/widgets/geography_tree_filter_bar.dart';
 import 'package:been_here_mobile/ui/features/home/view_models/home_feed_view_model.dart';
-import 'package:been_here_mobile/ui/features/home/views/fullscreen_swipe_route_card.dart';
 import 'package:been_here_mobile/ui/features/home/views/home_feed_screen.dart';
-import 'package:been_here_mobile/ui/features/home/views/published_route_card.dart';
 import 'package:been_here_mobile/ui/features/home/views/showcase_route_feed_card.dart';
 
 void main() {
@@ -952,35 +950,6 @@ void main() {
         await tester.tap(find.text('Marmaris Turu'));
         await tester.pump();
         expect(tappedCount, greaterThan(0));
-
-        // Eski FullscreenSwipeRouteCard ve PublishedRouteCard bileşenlerinin korunduğunu doğrula
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: BeenHereTheme.darkTheme,
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    SizedBox(
-                      height: 510,
-                      child: FullscreenSwipeRouteCard(
-                        route: firstRoute,
-                        onTapCard: () {},
-                      ),
-                    ),
-                    PublishedRouteCard(
-                      route: firstRoute,
-                      onTapCard: () {},
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(find.byType(FullscreenSwipeRouteCard), findsOneWidget);
-        expect(find.byType(PublishedRouteCard), findsOneWidget);
 
         addTearDown(() {
           tester.view.resetPhysicalSize();
