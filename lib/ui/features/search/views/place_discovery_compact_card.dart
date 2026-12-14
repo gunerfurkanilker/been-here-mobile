@@ -762,7 +762,7 @@ class _PlaceDiscoveryCompactCardState extends State<PlaceDiscoveryCompactCard>
           key: ValueKey<String>('compact-add-to-route-button-${place.id}'),
           tooltip: 'Rotaya Ekle',
           icon: PhosphorIcon(
-            PhosphorIcons.path(PhosphorIconsStyle.duotone),
+            PhosphorIcons.mapPin(PhosphorIconsStyle.duotone),
             size: 13,
             color: BeenHereColors.primaryCompass,
           ),

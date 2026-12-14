@@ -693,8 +693,12 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   /// Örtüye dokunulduğunda seçimin geri alınma (örtünün kapanma) süresi.
   static const Duration decisionCancelDuration = Duration(milliseconds: 220);
 
-  /// Pas Geç rengi (Rotaya Ekle temanın primary yeşilini kullanır).
+  /// Pas Geç rengi.
   static const Color skipDecisionColor = Color(0xFFEF4444);
+
+  /// Rotaya Ekle rengi: primary yeşilin bir ton koyusu; üzerindeki beyaz
+  /// ikon ve yazı her iki temada okunur kalır.
+  static const Color addDecisionColor = Color(0xFF1E9E48);
 
   /// Liste sonuna gelinip kategorize edilmemiş mekanlara dönüldüğünde gösterilen
   /// üst mikro bildirim hapının görünürlük süresi.
@@ -1624,9 +1628,8 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final Color glowColor = BeenHereColors.primaryCompass;
 
     // Kart: ön yüz / arka yüz, Y ekseninde perspektifli çevrilir.
-    final Color decisionColor = _decisionIsAdd
-        ? Theme.of(context).colorScheme.primary
-        : skipDecisionColor;
+    final Color decisionColor =
+        _decisionIsAdd ? addDecisionColor : skipDecisionColor;
 
     final Widget flippingCard = AnimatedBuilder(
       animation: Listenable.merge(<Listenable>[
@@ -2437,10 +2440,8 @@ class _DecisionVeil extends StatelessWidget {
   Widget build(BuildContext context) {
     final double t = progress.clamp(0.0, 1.0);
     final double contentT = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
-    final Color onVeil =
-        ThemeData.estimateBrightnessForColor(color) == Brightness.dark
-            ? Colors.white
-            : const Color(0xFF0B1A10);
+    // Örtü rengi (koyu yeşil / kırmızı) üzerinde ikon ve yazı hep beyaz.
+    const Color onVeil = Colors.white;
     return GestureDetector(
       key: const ValueKey<String>('swipe-deck-decision-veil-tap'),
       behavior: HitTestBehavior.opaque,
@@ -2487,7 +2488,7 @@ class _DecisionVeil extends StatelessWidget {
                           ),
                           child: PhosphorIcon(
                             isAdd
-                                ? PhosphorIcons.mapPinPlus(
+                                ? PhosphorIcons.mapPin(
                                     PhosphorIconsStyle.bold,
                                   )
                                 : PhosphorIcons.x(PhosphorIconsStyle.bold),

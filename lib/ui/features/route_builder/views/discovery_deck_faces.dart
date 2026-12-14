@@ -813,7 +813,7 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
                     const SizedBox(height: 10),
                     DiscoveryDeckGlassCircleButton(
                       key: const ValueKey<String>('swipe-card-add-button'),
-                      icon: PhosphorIcons.mapPinPlus(PhosphorIconsStyle.bold),
+                      icon: PhosphorIcons.mapPin(PhosphorIconsStyle.bold),
                       tooltip: 'Rotaya Ekle',
                       size: 44,
                       fill: BeenHereColors.primaryCompass,
@@ -1255,7 +1255,7 @@ class DiscoveryDeckBatchOverlay extends StatelessWidget {
                         child: PhosphorIcon(
                           isSelected
                               ? PhosphorIcons.x(PhosphorIconsStyle.bold)
-                              : PhosphorIcons.plus(PhosphorIconsStyle.bold),
+                              : PhosphorIcons.mapPin(PhosphorIconsStyle.bold),
                           size: 13,
                           color: isSelected ? Colors.white : _onAccent,
                         ),
