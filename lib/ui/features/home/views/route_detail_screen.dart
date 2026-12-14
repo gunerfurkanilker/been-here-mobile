@@ -1686,7 +1686,7 @@ class _StopSliderCard extends StatelessWidget {
                           child: _PlaceCardActionButton(
                             icon: isAddedToRoute
                                 ? Icons.check_circle_rounded
-                                : Icons.add_location_alt_rounded,
+                                : Icons.place_rounded,
                             label: isAddedToRoute ? 'Rotada' : 'Rotaya Ekle',
                             isActive: isAddedToRoute,
                             activeColor: BeenHereColors.verifiedEmerald,

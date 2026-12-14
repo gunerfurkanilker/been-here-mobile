@@ -660,7 +660,7 @@ class _PlaceDiscoveryCardState extends State<PlaceDiscoveryCard>
                                           ),
                                           child: Center(
                                             child: PhosphorIcon(
-                                              PhosphorIcons.path(
+                                              PhosphorIcons.mapPin(
                                                 PhosphorIconsStyle.duotone,
                                               ),
                                               size: 18,

@@ -722,7 +722,7 @@ class PlaceDetailBottomActions extends StatelessWidget {
                     PhosphorIcon(
                       isAlreadyAdded
                           ? PhosphorIcons.checkCircle(PhosphorIconsStyle.bold)
-                          : PhosphorIcons.mapPinPlus(PhosphorIconsStyle.bold),
+                          : PhosphorIcons.mapPin(PhosphorIconsStyle.bold),
                       size: 18,
                       color: const Color(0xFF1B2416),
                     ),

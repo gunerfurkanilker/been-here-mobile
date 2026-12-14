@@ -3013,12 +3013,16 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(veilFinder, findsOneWidget);
-        expect(veilColor(), BeenHereDarkColors.primary);
+        expect(veilColor(), const Color(0xFF1E9E48));
         final Rect addClip = veilClip();
         expect(addClip.right, closeTo(veilClipBox().size.width, 0.01));
         expect(addClip.left, greaterThan(0.0));
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Rotaya Eklendi'), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.text('Rotaya Eklendi')).style?.color,
+          Colors.white,
+        );
         expect(veilClip().left, closeTo(0.0, 0.5));
         expect(viewModel.selectedDeckPlaces, isEmpty);
 
