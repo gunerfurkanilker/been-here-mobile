@@ -156,10 +156,9 @@ void main() {
           expect(searchReq.queryParameters['countries'], 'FR');
 
           // Soru gösterilir, Google araması kendiliğinden başlamaz.
+          expect(find.text('Arattığınız mekanı bulamadık'), findsOneWidget);
           expect(
-            find.text(
-              'Arattığınız mekanı bulamadık, bu mekanı arama motorlarında aramak ister misiniz?',
-            ),
+            find.text('Bu mekanı arama motorlarında aramak ister misiniz?'),
             findsOneWidget,
           );
           expect(googleBodies, isEmpty);
@@ -235,7 +234,7 @@ void main() {
             find.byKey(const ValueKey<String>('manual-google-search-prompt')),
             findsNothing,
           );
-          expect(find.text('Eşleşen mekan bulunamadı.'), findsOneWidget);
+          expect(find.text('Eşleşen mekan bulunamadı'), findsOneWidget);
 
           await tester.pumpWidget(const SizedBox.shrink());
           vm.dispose();

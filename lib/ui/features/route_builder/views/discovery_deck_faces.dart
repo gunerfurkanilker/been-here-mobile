@@ -22,8 +22,11 @@ import 'place_detail_sheet_sections.dart';
 // - Mini kart seçki katmanı: Seçilenler / Seçilmeyenler 3 sütunlu ızgara
 // - Kategori katmanı: ızgara butonuyla açılan 2 sütunlu "Kategoriler" paneli
 //   (çoklu seçim, Temizle / Uygula)
-// Backend'de karşılığı olmayan tasarım öğeleri (flaglenen mekanlar butonu,
-// "Ortam: İç Mekan" metriği) bilinçli olarak eklenmedi.
+// - Ön yüzün sağ üstündeki bayrak / büyüteç butonları kartı çevirip arka
+//   yüzde "Flaglenen Mekanlar" / "Manuel Mekan Arama" görünümünü açar
+//   (discovery_deck_back_lists.dart).
+// Backend'de karşılığı olmayan tasarım öğeleri ("Ortam: İç Mekan" metriği)
+// bilinçli olarak eklenmedi.
 // =============================================================================
 
 /// Fotoğraf üstündeki koyu cam butonların zemini (tasarım: surface-dim/80).
@@ -454,6 +457,7 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
     required this.emptyState,
     required this.onOpenFilters,
     required this.onOpenSearch,
+    required this.onOpenFlagged,
     required this.onToggleCategories,
     this.isCategoryOverlayOpen = false,
     required this.onUndo,
@@ -469,6 +473,9 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
   final Widget emptyState;
   final VoidCallback onOpenFilters;
   final VoidCallback onOpenSearch;
+
+  /// Bayrak butonu: kartı çevirip "Flaglenen Mekanlar" görünümünü açar.
+  final VoidCallback onOpenFlagged;
 
   /// Pill satırının solundaki ızgara butonu: "Kategoriler" katmanını açar/kapatır.
   final VoidCallback onToggleCategories;
@@ -702,6 +709,15 @@ class DiscoveryDeckFrontFace extends StatelessWidget {
                 children: [
                   Expanded(child: _buildLocationButton()),
                   const SizedBox(width: 12),
+                  DiscoveryDeckGlassCircleButton(
+                    key: const ValueKey<String>(
+                      'swipe-deck-flagged-places-button',
+                    ),
+                    icon: PhosphorIcons.flag(PhosphorIconsStyle.bold),
+                    tooltip: 'Flaglenen mekanlar',
+                    onTap: onOpenFlagged,
+                  ),
+                  const SizedBox(width: 8),
                   DiscoveryDeckGlassCircleButton(
                     key: const ValueKey<String>(
                       'swipe-deck-manual-search-button',

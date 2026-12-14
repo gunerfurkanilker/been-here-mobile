@@ -25,6 +25,7 @@ Flutter uygulaması (`http` paketi, ChangeNotifier tabanlı view model'ler). Bac
   - Kartın ön/arka yüzü, üst bar, kategori ve batch overlay: `discovery_deck_faces.dart` (`DiscoveryDeckTopBar`, `DiscoveryDeckFrontFace`, `DiscoveryDeckBackFace`, `DiscoveryDeckCategoryOverlay`, `DiscoveryDeckBatchOverlay`).
   - Mekan detay bölümleri (başlık, istatistik, fotoğraf, adres, açılış saatleri): `place_detail_sheet_sections.dart`; veri: `lib/domain/models/place_detail_info.dart`.
   - Konum filtresi gövdesi: `route_parameters_selectors.dart` (`RouteLocationsSelectorBody`).
+  - Ön yüzün sağ üstündeki büyüteç / bayrak butonları kartı çevirir; arka yüzde mekan detayı yerine `discovery_deck_back_lists.dart` açılır (`DiscoveryDeckSearchFace`: elle mekan arama + Google yedek arama, `DiscoveryDeckFlaggedFace`: flaglenen mekanlar, `GET /routes/discovery-deck/flagged`).
 - `dayPlanning`: `route_day_planning_view.dart`; tarih ve bütçe sheet'leri `route_date_selector_step.dart`, `route_budget_selector_step.dart`.
 - `requirements`: `route_requirements_view.dart` (konaklama, ulaşım, evraklar, son özet sheet'i).
 - Aşama üst barı (planlama ve gereksinimler): `route_stage_top_bar.dart`.
@@ -48,4 +49,4 @@ Flutter uygulaması (`http` paketi, ChangeNotifier tabanlı view model'ler). Bac
 - Modeller (`domain/models/`): `route_feed_models.dart` (akış, rota detayı), `place_discovery_models.dart` (mekan arama), `route_builder_deck_models.dart` (deste, konaklama/ulaşım), `place_detail_info.dart`, `geography_models.dart`, `json_parsing_utils.dart`.
 
 ## Testler (`test/`)
-Dosya adı, konuyu söyler: ör. `place_detail_sheet_test.dart`, `discovery_deck_top_bar_test.dart`, `route_builder_widget_test.dart`, `home_feed_remote_test.dart`, `been_here_api_client_test.dart`, `theme_toggle_widget_test.dart`. Çalıştırma: `flutter test`, `flutter analyze`.
+Dosya adı, konuyu söyler: ör. `place_detail_sheet_test.dart`, `discovery_deck_top_bar_test.dart`, `route_builder_widget_test.dart`, `discovery_deck_flagged_places_test.dart`, `home_feed_remote_test.dart`, `been_here_api_client_test.dart`, `theme_toggle_widget_test.dart`. Çalıştırma: `flutter test`, `flutter analyze`.

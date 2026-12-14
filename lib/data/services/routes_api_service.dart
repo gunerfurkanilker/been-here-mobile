@@ -95,6 +95,35 @@ class RoutesApiService {
         .toList(growable: false);
   }
 
+  /// `GET /routes/discovery-deck/flagged`
+  ///
+  /// Keşif Destesi "Flaglenen Mekanlar" görünümü: kullanıcının kişisel
+  /// listelerine eklediği mekanlar, destede seçili ülkelerle sınırlı.
+  Future<List<DeckFlaggedPlace>> fetchFlaggedDeckPlaces({
+    Iterable<String>? countries,
+    String lang = 'tr',
+  }) async {
+    final cleanedCountries = (countries ?? const <String>[])
+        .map((c) => c.trim().toUpperCase())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+    final payload = await apiClient.get(
+      '/routes/discovery-deck/flagged',
+      queryParameters: <String, dynamic>{
+        'lang': lang.trim().isNotEmpty ? lang.trim() : 'tr',
+        if (cleanedCountries.isNotEmpty) 'countries': cleanedCountries.join(','),
+      },
+    );
+    final map = _requireMap(payload, '/routes/discovery-deck/flagged');
+    final rawItems = map['items'] is List ? map['items'] as List : const [];
+    return rawItems
+        .whereType<Map>()
+        .map((item) => DeckFlaggedPlace.fromJson(Map<String, dynamic>.from(item)))
+        .where((flagged) => flagged.place.id.isNotEmpty)
+        .toList(growable: false);
+  }
+
   /// `POST /routes/discovery-deck/google-search`
   ///
   /// Elle Mekan Arama'da DB'de bulunamayan mekanı, kullanıcı "Ara" butonuna

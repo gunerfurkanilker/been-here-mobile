@@ -604,3 +604,27 @@ class DeckGoogleSearchResult {
   final List<SwipeDeckPlaceItem> places;
   final List<String> searchedCountryLabels;
 }
+
+/// Keşif Destesi "Flaglenen Mekanlar" öğesi
+/// (`GET /routes/discovery-deck/flagged`): deste kart formatındaki mekan ve
+/// mekanın bulunduğu kişisel liste kimlikleri (flag kaldırmak için).
+class DeckFlaggedPlace {
+  const DeckFlaggedPlace({required this.place, required this.listIds});
+
+  factory DeckFlaggedPlace.fromJson(Map<String, dynamic> json) {
+    final rawListIds = json['flagged_in_list_ids'];
+    return DeckFlaggedPlace(
+      place: SwipeDeckPlaceItem.fromJson(json),
+      listIds: List<String>.unmodifiable(
+        rawListIds is List
+            ? rawListIds
+                .map((id) => id?.toString().trim() ?? '')
+                .where((id) => id.isNotEmpty)
+            : const <String>[],
+      ),
+    );
+  }
+
+  final SwipeDeckPlaceItem place;
+  final List<String> listIds;
+}
