@@ -23,6 +23,15 @@ class BeenHereApiConfig {
     defaultValue: 'dev:user-1',
   );
 
+  /// Google Places bağımlılığı askıda: varsayılan olarak kapalı. Kapalıyken
+  /// "Google Haritalar'da Ara" seçenekleri ve Google Arama Sonuçları grubu
+  /// gösterilmez. Backend'de `GOOGLE_PLACES_ENABLED=true` ile birlikte
+  /// `--dart-define=BEEN_HERE_GOOGLE_PLACES_ENABLED=true` verilerek açılır.
+  /// Testler için değiştirilebilir.
+  static bool googlePlacesEnabled = const bool.fromEnvironment(
+    'BEEN_HERE_GOOGLE_PLACES_ENABLED',
+  );
+
   /// Default HTTP request timeout applied by [BeenHereApiClient].
   static const Duration defaultTimeout = Duration(seconds: 15);
 

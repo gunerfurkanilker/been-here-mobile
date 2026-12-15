@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../../domain/models/place_detail_info.dart';
 import '../../../../domain/models/place_discovery_models.dart';
 import '../../../../domain/models/route_feed_models.dart';
 import '../../../core/theme/been_here_theme.dart';
@@ -237,7 +238,7 @@ class _PlaceDiscoveryCardState extends State<PlaceDiscoveryCard>
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  place.averageRating.toStringAsFixed(1),
+                                  PlaceDataLabels.rating(place.averageRating),
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -513,7 +514,10 @@ class _PlaceDiscoveryCardState extends State<PlaceDiscoveryCard>
                                     const SizedBox(width: 4),
                                     Flexible(
                                       child: Text(
-                                        '${place.countryName}, ${place.city}',
+                                        PlaceDataLabels.location(
+                                          place.countryName,
+                                          place.city,
+                                        ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(

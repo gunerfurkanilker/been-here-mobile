@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../../../../domain/models/place_detail_info.dart';
 import '../../../../domain/models/place_discovery_models.dart';
 import '../../../../domain/models/route_feed_models.dart';
 import '../../../core/theme/been_here_theme.dart';
@@ -113,7 +114,10 @@ class _PlaceDiscoveryCompactCardState extends State<PlaceDiscoveryCompactCard>
     final relatedRouteCount = widget.relatedRoutes.isNotEmpty
         ? widget.relatedRoutes.length
         : place.relatedRouteIds.length;
-    final summary = place.shortSummary.trim();
+    final rawSummary = place.shortSummary.trim();
+    final summary = rawSummary.isEmpty
+        ? 'Özet: ${PlaceDataLabels.noData}'
+        : rawSummary;
 
     return RepaintBoundary(
       child: Material(
@@ -430,9 +434,10 @@ class _PlaceDiscoveryCompactCardState extends State<PlaceDiscoveryCompactCard>
   Widget _buildTitleAndLocationHeader({
     required PlaceDiscoveryItem place,
   }) {
-    final locationLabel = place.city.isNotEmpty
-        ? '${place.countryName}, ${place.city}'
-        : place.countryName;
+    final locationLabel = PlaceDataLabels.location(
+      place.countryName,
+      place.city,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -500,7 +505,7 @@ class _PlaceDiscoveryCompactCardState extends State<PlaceDiscoveryCompactCard>
                     ),
                     const SizedBox(width: 3),
                     Text(
-                      place.averageRating.toStringAsFixed(1),
+                      PlaceDataLabels.rating(place.averageRating),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,

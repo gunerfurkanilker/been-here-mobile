@@ -211,7 +211,9 @@ class SwipeDeckPlaceItem {
     final id = (json['id'] ?? '').toString().trim();
     final rawName = (json['name'] ?? '').toString().trim();
     final defaultName = (json['default_name'] ?? '').toString().trim();
-    final name = rawName.isNotEmpty ? rawName : defaultName;
+    final name = PlaceDataLabels.placeName(
+      rawName.isNotEmpty ? rawName : defaultName,
+    );
 
     final countryCode =
         (json['country_code'] ?? '').toString().trim().toUpperCase();

@@ -4,10 +4,10 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../domain/models/place_discovery_models.dart';
 import '../../../core/theme/been_here_theme.dart';
+import '../../../core/widgets/map_app_picker_sheet.dart';
 import '../view_models/route_builder_view_model.dart';
 import 'place_detail_sheet_sections.dart';
 
@@ -1829,20 +1829,14 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     );
   }
 
+  /// Yalnızca koordinatla harita uygulaması seçtirir (Google, Apple, Yandex).
   Future<void> _openInMaps(PlaceDetailInfo detail) async {
-    final params = <String, String>{
-      'api': '1',
-      'query': detail.hasCoordinates
-          ? '${detail.latitude},${detail.longitude}'
-          : (detail.address ?? widget.place.name),
-      if (detail.googlePlaceId != null) 'query_place_id': detail.googlePlaceId!,
-    };
-    final uri = Uri.https('www.google.com', '/maps/search/', params);
-    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) {
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(const SnackBar(content: Text('Harita açılamadı.')));
-    }
+    if (!detail.hasCoordinates) return;
+    await showMapAppPickerSheet(
+      context,
+      latitude: detail.latitude!,
+      longitude: detail.longitude!,
+    );
   }
 
   Widget _headerChip({required Widget child, Key? key}) {
@@ -1869,10 +1863,13 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
       detail.district,
       place.cityName,
     ].where((p) => p.trim().isNotEmpty).toSet().join(', ');
-    final location = [
+    final joinedLocation = [
       area,
       place.countryName,
     ].where((p) => p.trim().isNotEmpty).join(' · ');
+    final location = joinedLocation.isEmpty
+        ? PlaceDataLabels.undefinedLocation
+        : joinedLocation;
     final textColor = BeenHereColors.onSurface;
 
     return SizedBox(
@@ -1891,6 +1888,22 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
             )
           else
             _placePhoto(photos.isNotEmpty ? photos.first.url : null),
+          if (photos.isEmpty)
+            Positioned(
+              top: 18,
+              left: 20,
+              child: _headerChip(
+                key: const ValueKey<String>('place-detail-no-photo'),
+                child: Text(
+                  PlaceDataLabels.noPhoto,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: BeenHereColors.onSurface,
+                  ),
+                ),
+              ),
+            ),
           IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -1974,8 +1987,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                                 ),
                               ),
                             ),
-                          if (detail.hasRating)
-                            _headerChip(
+                          _headerChip(
                               key: const ValueKey<String>(
                                 'place-detail-rating',
                               ),
@@ -1989,7 +2001,9 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    detail.rating!.toStringAsFixed(1),
+                                    detail.hasRating
+                                        ? detail.rating!.toStringAsFixed(1)
+                                        : 'Puan: ${PlaceDataLabels.noData}',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
@@ -2088,8 +2102,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
           widget.place.estimatedDurationMinutes,
         ),
       ),
-      if (closing != null)
-        _metricCell(
+      _metricCell(
           key: 'closing',
           label: closing == 'Kapalı' ? 'Bugün' : 'Kapanış',
           leading: PhosphorIcon(
@@ -2097,10 +2110,9 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
             size: 14,
             color: BeenHereColors.primary,
           ),
-          value: closing,
+          value: closing ?? PlaceDataLabels.noData,
         ),
-      if (isOpen != null)
-        _metricCell(
+      _metricCell(
           key: 'status',
           label: 'Durum',
           leading: Container(
@@ -2108,12 +2120,18 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
             height: 8,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: isOpen ? BeenHereColors.primary : BeenHereColors.error,
+              color: isOpen == null
+                  ? BeenHereColors.outlineVariant
+                  : (isOpen ? BeenHereColors.primary : BeenHereColors.error),
             ),
           ),
-          value: isOpen ? 'Şu An Açık' : 'Şu An Kapalı',
+          value: isOpen == null
+              ? PlaceDataLabels.noData
+              : (isOpen ? 'Şu An Açık' : 'Şu An Kapalı'),
           valueKey: const ValueKey<String>('place-detail-open-status'),
-          valueColor: isOpen ? BeenHereColors.primary : BeenHereColors.error,
+          valueColor: isOpen == null
+              ? BeenHereColors.onSurfaceVariant
+              : (isOpen ? BeenHereColors.primary : BeenHereColors.error),
         ),
     ];
     return Container(
@@ -2421,14 +2439,16 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     final hoursSummary = detail.openingHoursSummary(nowUtc);
     final hourGroups = detail.groupedOpeningHours();
     final place = widget.place;
-    final subline = [
+    final joinedSubline = [
       detail.district,
       place.cityName,
     ].where((part) => part.trim().isNotEmpty).toSet().join(' · ');
+    final subline = joinedSubline.isEmpty
+        ? PlaceDataLabels.undefinedLocation
+        : joinedSubline;
     final iconColor = BeenHereColors.primary;
     final rows = <Widget>[
-      if (detail.address != null)
-        Padding(
+      Padding(
           key: const ValueKey<String>('place-detail-address'),
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -2445,7 +2465,8 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      detail.address!,
+                      detail.address ?? 'Adres: ${PlaceDataLabels.noData}',
+                      key: const ValueKey<String>('place-detail-address-text'),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -2470,6 +2491,17 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                 ),
               ),
               const SizedBox(width: 8),
+              if (!detail.hasCoordinates)
+                Text(
+                  'Konum yok',
+                  key: const ValueKey<String>('place-detail-no-location'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: BeenHereColors.onSurfaceVariant,
+                  ),
+                )
+              else
               Material(
                 color: BeenHereColors.surfaceContainerHigh,
                 shape: StadiumBorder(
@@ -2498,8 +2530,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
             ],
           ),
         ),
-      if (hoursSummary != null)
-        Column(
+      Column(
           key: const ValueKey<String>('place-detail-opening-hours'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -2537,7 +2568,7 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              hoursSummary,
+                              hoursSummary ?? PlaceDataLabels.noData,
                               style: TextStyle(
                                 fontSize: 12.5,
                                 color: BeenHereColors.onSurfaceVariant,
@@ -2688,11 +2719,8 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                             _buildMetricsStrip(detail, nowUtc),
                             gap,
                             _buildOverviewCard(detail),
-                            if (detail.address != null ||
-                                detail.weekdayDescriptions.isNotEmpty) ...[
-                              gap,
-                              _buildAddressAndHours(detail, nowUtc),
-                            ],
+                            gap,
+                            _buildAddressAndHours(detail, nowUtc),
                             gap,
                             _buildTravelerNotes(),
                           ],

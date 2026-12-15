@@ -1,4 +1,5 @@
 import 'json_parsing_utils.dart';
+import 'place_detail_info.dart';
 import 'route_feed_models.dart';
 
 /// Arama ekranındaki aktif keşif/arama modu
@@ -523,7 +524,7 @@ class PlaceDiscoveryItem {
         if (candidate != null && candidate.isNotEmpty) return candidate;
       }
     }
-    return json['default_name']?.toString().trim() ?? '';
+    return PlaceDataLabels.placeName(json['default_name']?.toString());
   }
 
   static String _defaultCategoryLabel(String uiCategory) {
