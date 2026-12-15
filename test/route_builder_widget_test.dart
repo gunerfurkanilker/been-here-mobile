@@ -5843,6 +5843,17 @@ void main() {
             );
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
+            // Yazarken API'ye gidilmez; "Daha fazla sonuç gör" ile DB'de aranır.
+            expect(find.text('Galata Kulesi'), findsNothing);
+            await tester.ensureVisible(
+              find.byKey(const ValueKey<String>('manual-search-load-more')),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.byKey(const ValueKey<String>('manual-search-load-more')),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
             expect(find.text('Galata Kulesi'), findsOneWidget);
 
             await tester.tap(

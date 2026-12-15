@@ -296,6 +296,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
+      // Yazarken yalnızca eldeki deste süzülür.
+      expect(
+        find.byKey(const ValueKey<String>('search-group-deck')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('search-group-db')),
+        findsNothing,
+      );
+      expect(find.text('1 sonuç'), findsOneWidget);
+
+      // "Daha fazla sonuç gör" veritabanı sonuçlarını ekler.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('manual-search-load-more')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('manual-search-load-more')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
       expect(find.text('Sınıflandırılmış sonuçlar'), findsOneWidget);
       expect(
         find.byKey(const ValueKey<String>('search-group-deck')),

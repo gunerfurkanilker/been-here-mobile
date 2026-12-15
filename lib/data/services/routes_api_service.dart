@@ -28,6 +28,37 @@ class RoutesApiService {
     String lang = 'tr',
     int limit = 40,
   }) async {
+    final page = await fetchSwipeDeckPlacesPage(
+      countries: countries,
+      cities: cities,
+      sourceModes: sourceModes,
+      travelerIds: travelerIds,
+      query: query,
+      uiCategory: uiCategory,
+      deckCategories: deckCategories,
+      sort: sort,
+      lang: lang,
+      limit: limit,
+    );
+    return page.places;
+  }
+
+  /// [fetchSwipeDeckPlaces]'in sayfalı hâli: `sort=HYPE` iken [offset] ile
+  /// sonraki sayfa istenir; yanıt `has_more` / `next_offset` taşır (Elle Mekan
+  /// Arama "Daha fazla sonuç gör").
+  Future<DeckPlacesPage> fetchSwipeDeckPlacesPage({
+    Iterable<String>? countries,
+    Iterable<String>? cities,
+    Iterable<RouteDeckSourceMode>? sourceModes,
+    Iterable<String>? travelerIds,
+    String? query,
+    String? uiCategory,
+    Iterable<String>? deckCategories,
+    String sort = 'RANDOM',
+    String lang = 'tr',
+    int limit = 40,
+    int offset = 0,
+  }) async {
     final cleanedCountries = (countries ?? const <String>[])
         .map((c) => c.trim().toUpperCase())
         .where((c) => c.isNotEmpty)
@@ -68,6 +99,7 @@ class RoutesApiService {
       if (cleanedDeckCategories.isNotEmpty)
         'deck_categories': cleanedDeckCategories.join(','),
       'limit': limit.clamp(1, 50),
+      if (normalizedSort == 'HYPE' && offset > 0) 'offset': offset,
     };
 
     final payload = await apiClient.get(
@@ -76,15 +108,21 @@ class RoutesApiService {
     );
 
     final List<dynamic> rawItems;
+    bool? hasMore;
+    int? nextOffset;
     if (payload is List) {
       rawItems = payload;
     } else {
       final map = _requireMap(payload, '/routes/discovery-deck');
       final items = map['items'];
       rawItems = items is List ? items : const <dynamic>[];
+      final rawHasMore = map['has_more'];
+      if (rawHasMore is bool) hasMore = rawHasMore;
+      final rawNext = map['next_offset'];
+      if (rawNext is num) nextOffset = rawNext.toInt();
     }
 
-    return rawItems
+    final places = rawItems
         .whereType<Map>()
         .map(
           (item) => SwipeDeckPlaceItem.fromJson(
@@ -93,6 +131,16 @@ class RoutesApiService {
         )
         .where((place) => place.id.isNotEmpty)
         .toList(growable: false);
+    // Eski backend `has_more` döndürmezse dolu sayfa "devamı olabilir" sayılır.
+    final resolvedHasMore = normalizedSort == 'HYPE' &&
+        (hasMore ?? rawItems.length >= limit.clamp(1, 50));
+    return DeckPlacesPage(
+      places: places,
+      hasMore: resolvedHasMore,
+      nextOffset: resolvedHasMore
+          ? (nextOffset ?? offset + rawItems.length)
+          : null,
+    );
   }
 
   /// `GET /routes/discovery-deck/flagged`
