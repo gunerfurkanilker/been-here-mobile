@@ -594,6 +594,19 @@ class RoutePrivateDocumentItem {
 }
 
 /// "Elle Mekan Arama" Google aramasında aranan tek bir ülke.
+/// `GET /routes/discovery-deck` sayfası (Elle Mekan Arama "Daha fazla sonuç gör").
+class DeckPlacesPage {
+  const DeckPlacesPage({
+    required this.places,
+    required this.hasMore,
+    this.nextOffset,
+  });
+
+  final List<SwipeDeckPlaceItem> places;
+  final bool hasMore;
+  final int? nextOffset;
+}
+
 /// Elle Mekan Arama'da Google araması yapılacak, destede seçili şehir.
 class DeckSearchCity {
   const DeckSearchCity({required this.countryCode, required this.name});

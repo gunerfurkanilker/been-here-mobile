@@ -5792,6 +5792,11 @@ class RouteBuilderViewModel extends ChangeNotifier
   /// Son tamamlanan canlı DB elle aramasının metni (sonuçların hangi sorguya ait olduğunu bilmek için).
   String? _lastCompletedRemoteManualSearchQuery;
 
+  /// Biriken canlı sonuçların ait olduğu metin ve sayfalama durumu.
+  String? _deckManualSearchQuery;
+  bool _remoteManualSearchHasMore = true;
+  int _remoteManualSearchNextOffset = 0;
+
   // --- Elle Mekan Arama: Google Places (arama motoru) araması ---
   /// Google araması için gereken en kısa metin (backend ile aynı kural).
   static const int minManualGoogleSearchQueryLength = 3;
@@ -6531,6 +6536,17 @@ class RouteBuilderViewModel extends ChangeNotifier
     final generation = ++_swipeDeckLoadGeneration;
     _isLoadingSwipeDeck = true;
     _swipeDeckErrorMessage = null;
+    // Konum/deste değişti: elle aramanın biriken canlı sonuçları geçersiz.
+    if (_deckManualSearchQuery != null) {
+      ++_manualSearchGeneration;
+      _deckManualSearchQuery = null;
+      _remoteManualSearchResults = const <SwipeDeckPlaceItem>[];
+      _remoteManualSearchHasMore = true;
+      _remoteManualSearchNextOffset = 0;
+      _isSearchingRemoteDeckPlaces = false;
+      _remoteManualSearchErrorMessage = null;
+      _lastCompletedRemoteManualSearchQuery = null;
+    }
     if (clearExisting) {
       _remoteSwipeDeckPlaces = const <SwipeDeckPlaceItem>[];
     }
@@ -6654,11 +6670,53 @@ class RouteBuilderViewModel extends ChangeNotifier
     await loadDeckTravelers(scope: _deckTravelerScope);
   }
 
-  /// Elle Mekan Arama çekmecesi için canlı DB'de arama yapar.
+  /// Elle Mekan Arama "Daha fazla sonuç gör": her çağrıda bir sonraki sayfa.
+  static const int manualSearchPageSize = 20;
+
+  /// Arama metni değişince eski metnin canlı sonuçlarını ve süren isteğini
+  /// bırakır (ağ isteği atmaz). Yazarken liste yalnızca destede eldeki
+  /// mekanlar üzerinden yerel olarak filtrelenir.
+  void resetManualSearchForQuery(String query) {
+    final trimmed = query.trim();
+    if (_deckManualSearchQuery == trimmed) return;
+    ++_manualSearchGeneration;
+    _deckManualSearchQuery = null;
+    _remoteManualSearchResults = const <SwipeDeckPlaceItem>[];
+    _remoteManualSearchHasMore = true;
+    _remoteManualSearchNextOffset = 0;
+    _isSearchingRemoteDeckPlaces = false;
+    _remoteManualSearchErrorMessage = null;
+    _lastCompletedRemoteManualSearchQuery = null;
+    if (_manualGoogleSearchQuery != null &&
+        _manualGoogleSearchQuery != trimmed) {
+      _resetManualGoogleSearch();
+    }
+    if (!_isDisposed) notifyListeners();
+  }
+
+  /// Bu metin için veritabanından alınabilecek başka sonuç var mı?
+  /// (Henüz istenmediyse `true`.)
+  bool canLoadMoreManualSearchResults(String query) {
+    if (!isSwipeDeckRemoteEnabled || !hasSelectedCityForDeck) return false;
+    if (_deckManualSearchQuery != query.trim()) return true;
+    return _remoteManualSearchHasMore;
+  }
+
+  /// Bu metin için veritabanındaki tüm sonuçlar alındı mı?
+  bool isManualSearchExhausted(String query) =>
+      isSwipeDeckRemoteEnabled &&
+      _deckManualSearchQuery == query.trim() &&
+      _lastCompletedRemoteManualSearchQuery == query.trim() &&
+      !_remoteManualSearchHasMore;
+
+  /// Elle Mekan Arama "Daha fazla sonuç gör": seçili ülke/şehir ve metinle
+  /// canlı DB'den bir sonraki sayfayı (`sort=HYPE`, `offset`) çeker ve
+  /// sonuçlara ekler. Metin değiştiyse ilk sayfadan başlar.
   Future<void> searchDeckPlacesRemote(String query) async {
     if (!isSwipeDeckRemoteEnabled) return;
     if (!hasSelectedCityForDeck) {
       ++_manualSearchGeneration;
+      _deckManualSearchQuery = null;
       _remoteManualSearchResults = const <SwipeDeckPlaceItem>[];
       _isSearchingRemoteDeckPlaces = false;
       _remoteManualSearchErrorMessage = null;
@@ -6667,18 +6725,17 @@ class RouteBuilderViewModel extends ChangeNotifier
       }
       return;
     }
-    final generation = ++_manualSearchGeneration;
     final trimmed = query.trim();
-
-    // Metin değiştiğinde önceki Google araması geçersizleşir; kullanıcıya yeniden sorulur.
-    if (_manualGoogleSearchQuery != null &&
-        _manualGoogleSearchQuery != trimmed) {
-      _resetManualGoogleSearch();
+    if (_deckManualSearchQuery != trimmed) {
+      resetManualSearchForQuery(trimmed);
+    } else if (_isSearchingRemoteDeckPlaces || !_remoteManualSearchHasMore) {
+      return;
     }
-
+    final generation = ++_manualSearchGeneration;
+    final offset = _remoteManualSearchNextOffset;
+    _deckManualSearchQuery = trimmed;
     _isSearchingRemoteDeckPlaces = true;
     _remoteManualSearchErrorMessage = null;
-    _lastCompletedRemoteManualSearchQuery = null;
     if (!_isDisposed) {
       notifyListeners();
     }
@@ -6687,16 +6744,24 @@ class RouteBuilderViewModel extends ChangeNotifier
       final lang = _geographyStore?.lang ?? 'tr';
       // Arama destedeki konum filtresiyle aynıdır: seçili ülkeler ve
       // (seçildiyse) seçili şehirler.
-      final results = await _routesApiService!.fetchSwipeDeckPlaces(
+      final page = await _routesApiService!.fetchSwipeDeckPlacesPage(
         countries: effectiveSelectedCountryCodes,
         cities: effectiveSelectedCityNames,
         query: trimmed.isNotEmpty ? trimmed : null,
-        sort: trimmed.isNotEmpty ? 'HYPE' : 'RANDOM',
+        sort: 'HYPE',
         lang: lang,
-        limit: 40,
+        limit: manualSearchPageSize,
+        offset: offset,
       );
       if (_isDisposed || generation != _manualSearchGeneration) return;
-      _remoteManualSearchResults = List<SwipeDeckPlaceItem>.unmodifiable(results);
+      final seen = _remoteManualSearchResults.map((p) => p.id).toSet();
+      _remoteManualSearchResults = List<SwipeDeckPlaceItem>.unmodifiable([
+        ..._remoteManualSearchResults,
+        ...page.places.where((p) => seen.add(p.id)),
+      ]);
+      _remoteManualSearchHasMore = page.hasMore;
+      _remoteManualSearchNextOffset =
+          page.nextOffset ?? offset + page.places.length;
       _lastCompletedRemoteManualSearchQuery = trimmed;
       _hasExecutedRemoteManualSearch = true;
       _isSearchingRemoteDeckPlaces = false;
@@ -6761,16 +6826,16 @@ class RouteBuilderViewModel extends ChangeNotifier
     return labels.join(', ');
   }
 
-  /// DB'de sonuç yoksa kullanıcıya "arama motorlarında aramak ister misiniz?"
-  /// sorusu gösterilir mi? Google araması kendiliğinden başlamaz.
+  /// "Daha fazla sonuç gör" ile DB'deki tüm sonuçlar alındıktan sonra
+  /// "Google Haritalar'da Ara" gösterilir mi? Google araması kendiliğinden başlamaz.
   bool shouldOfferManualGoogleSearch(String query) {
     if (!isSwipeDeckRemoteEnabled || !hasSelectedCityForDeck) return false;
     final trimmed = query.trim();
     if (trimmed.length < minManualGoogleSearchQueryLength) return false;
     if (_isSearchingRemoteDeckPlaces) return false;
     if (_remoteManualSearchErrorMessage != null) return false;
-    if (_lastCompletedRemoteManualSearchQuery != trimmed) return false;
-    if (_remoteManualSearchResults.isNotEmpty) return false;
+    // "Daha fazla sonuç gör" ile veritabanındaki tüm sonuçlar alınmış olmalı.
+    if (!isManualSearchExhausted(trimmed)) return false;
     return _manualGoogleSearchStatus == ManualGoogleSearchStatus.idle ||
         _manualGoogleSearchQuery != trimmed;
   }
@@ -7406,7 +7471,9 @@ class RouteBuilderViewModel extends ChangeNotifier
   /// Elle mekan arama sonuçlarını döndürür (canlı DB bağlıysa yalnızca canlı arama sonuçları)
   List<SwipeDeckPlaceItem> searchCatalogPlaces(String query) {
     if (isSwipeDeckRemoteEnabled) {
-      return remoteManualSearchResults;
+      return _deckManualSearchQuery == query.trim()
+          ? remoteManualSearchResults
+          : const <SwipeDeckPlaceItem>[];
     }
     final normalized = _normalizeTr(query);
     if (normalized.isEmpty) {

@@ -71,7 +71,7 @@ void main() {
     });
 
     testWidgets(
-      'DB boşsa soru gösterilir, otomatik Google araması yapılmaz; Ara ile seçili konumlarda aranır ve sonuç eklenebilir',
+      'Yazarken yerel süzülür; Daha fazla sonuç gör API isteği atar; sonuç bitince Google seçeneği çıkar ve sonuç eklenebilir',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(375, 667);
         tester.view.devicePixelRatio = 1.0;
@@ -157,23 +157,46 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
-          // Metinli DB araması seçili ülkelerin genelinde yapılır.
+          // Yazarken API'ye gidilmez; eldeki deste yerel olarak süzülür.
+          expect(
+            deckRequests.where((u) => u.queryParameters.containsKey('q')),
+            isEmpty,
+          );
+          expect(find.text('Sonuç bulunamadı'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey<String>('manual-google-search-button')),
+            findsNothing,
+          );
+
+          // "Daha fazla sonuç gör" ilgili parametrelerle API'ye gider.
+          await tester.ensureVisible(
+            find.byKey(const ValueKey<String>('manual-search-load-more')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey<String>('manual-search-load-more')),
+          );
+          await tester.pumpAndSettle();
           final searchReq = deckRequests.last;
           expect(searchReq.queryParameters['q'], 'Louvre');
           expect(searchReq.queryParameters['cities'], paris.name);
           expect(searchReq.queryParameters['countries'], 'FR');
+          expect(searchReq.queryParameters['sort'], 'HYPE');
+          expect(searchReq.queryParameters.containsKey('offset'), isFalse);
 
-          // Soru gösterilir, Google araması kendiliğinden başlamaz.
-          expect(find.text('Sonuç bulunamadı'), findsOneWidget);
+          // Sonuç kalmadı: Google seçeneği gösterilir ama kendiliğinden başlamaz.
           expect(
-            find.text(
-              'Keşif listesi ve veritabanında eşleşme yok. Google Haritalar üzerinden arayabilirsin.',
-            ),
-            findsOneWidget,
+            find.byKey(const ValueKey<String>('manual-search-load-more')),
+            findsNothing,
           );
+          expect(find.text('Başka sonuç yok'), findsOneWidget);
           expect(find.text("Google Haritalar'da Ara"), findsOneWidget);
           expect(googleBodies, isEmpty);
 
+          await tester.ensureVisible(
+            find.byKey(const ValueKey<String>('manual-google-search-button')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(
             find.byKey(const ValueKey<String>('manual-google-search-button')),
           );
@@ -231,7 +254,7 @@ void main() {
             contains('g-louvre'),
           );
 
-          // Metin değişince Google sonucu sıfırlanır ve soru yeniden sorulur.
+          // Metin değişince sonuçlar sıfırlanır; yeniden "Daha fazla sonuç gör".
           await tester.enterText(
             find.byKey(const ValueKey<String>('manual-place-search-input')),
             'Orsay',
@@ -239,22 +262,46 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Louvre Müzesi'), findsNothing);
           expect(
+            find.byKey(const ValueKey<String>('manual-search-load-more')),
+            findsOneWidget,
+          );
+          await tester.ensureVisible(
+            find.byKey(const ValueKey<String>('manual-search-load-more')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey<String>('manual-search-load-more')),
+          );
+          await tester.pumpAndSettle();
+          expect(
             find.byKey(const ValueKey<String>('manual-google-search-prompt')),
             findsOneWidget,
           );
           expect(googleBodies, hasLength(1));
 
-          // 3 karakterden kısa metinde soru gösterilmez.
+          // 3 karakterden kısa metinde Google seçeneği gösterilmez.
           await tester.enterText(
             find.byKey(const ValueKey<String>('manual-place-search-input')),
             'Lo',
+          );
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(
+            find.byKey(const ValueKey<String>('manual-search-load-more')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey<String>('manual-search-load-more')),
           );
           await tester.pumpAndSettle();
           expect(
             find.byKey(const ValueKey<String>('manual-google-search-prompt')),
             findsNothing,
           );
-          expect(find.text('Sonuç bulunamadı'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey<String>('manual-search-end')),
+            findsOneWidget,
+          );
+          expect(find.text('Sonuç bulunamadı'), findsNothing);
 
           await tester.pumpWidget(const SizedBox.shrink());
           vm.dispose();
@@ -262,5 +309,65 @@ void main() {
         }
       },
     );
+
+    test('Daha fazla sonuç gör sayfaları offset ile ekler, bitince Google seçeneği açılır', () async {
+      final requests = <Uri>[];
+      final mockClient = MockClient((http.Request request) async {
+        if (request.url.path == '/routes/discovery-deck') {
+          requests.add(request.url);
+          final offset =
+              int.tryParse(request.url.queryParameters['offset'] ?? '') ?? 0;
+          return _json(<String, dynamic>{
+            'mode': 'PLACES',
+            'items': offset == 0
+                ? <Map<String, dynamic>>[_place('p-1', 'Kule 1', 'Paris')]
+                : <Map<String, dynamic>>[_place('p-2', 'Kule 2', 'Paris')],
+            'count': 1,
+            'has_more': offset == 0,
+            'next_offset': offset == 0 ? 1 : null,
+          });
+        }
+        return http.Response('Not found', 404);
+      });
+      final apiClient = BeenHereApiClient(
+        baseUrl: 'https://api.beenhere.test',
+        client: mockClient,
+      );
+      final vm = RouteBuilderViewModel(
+        routesApiService: RoutesApiService(apiClient: apiClient),
+      );
+      vm.toggleCitySelection(_country('FR').cities.first);
+
+      vm.resetManualSearchForQuery('Kule');
+      expect(vm.canLoadMoreManualSearchResults('Kule'), isTrue);
+      expect(vm.shouldOfferManualGoogleSearch('Kule'), isFalse);
+
+      await vm.searchDeckPlacesRemote('Kule');
+      expect(requests.last.queryParameters['sort'], 'HYPE');
+      expect(requests.last.queryParameters['limit'], '20');
+      expect(vm.searchCatalogPlaces('Kule').map((p) => p.id), ['p-1']);
+      expect(vm.canLoadMoreManualSearchResults('Kule'), isTrue);
+      expect(vm.shouldOfferManualGoogleSearch('Kule'), isFalse);
+
+      await vm.searchDeckPlacesRemote('Kule');
+      expect(requests.last.queryParameters['offset'], '1');
+      expect(
+        vm.searchCatalogPlaces('Kule').map((p) => p.id),
+        ['p-1', 'p-2'],
+      );
+      expect(vm.canLoadMoreManualSearchResults('Kule'), isFalse);
+      expect(vm.isManualSearchExhausted('Kule'), isTrue);
+      expect(vm.shouldOfferManualGoogleSearch('Kule'), isTrue);
+
+      // Bitmiş aramada tekrar istek atılmaz; metin değişince sıfırlanır.
+      await vm.searchDeckPlacesRemote('Kule');
+      expect(requests, hasLength(2));
+      vm.resetManualSearchForQuery('Kulesi');
+      expect(vm.searchCatalogPlaces('Kulesi'), isEmpty);
+      expect(vm.canLoadMoreManualSearchResults('Kulesi'), isTrue);
+
+      vm.dispose();
+      apiClient.close();
+    });
   });
 }

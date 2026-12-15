@@ -1020,9 +1020,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   /// kartlar da "Seçimleriniz"i ([_DeckBackMode.batch]) arka yüzde açar.
   void _openBackList(_DeckBackMode mode) {
     final vm = widget.viewModel;
-    if (mode == _DeckBackMode.search && vm.isSwipeDeckRemoteEnabled) {
-      unawaited(vm.searchDeckPlacesRemote(''));
-    }
     if (mode == _DeckBackMode.flagged) {
       unawaited(vm.loadFlaggedDeckPlaces());
     }
