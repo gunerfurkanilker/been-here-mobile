@@ -677,7 +677,7 @@ class _RouteSwipeDeckStageView extends StatefulWidget {
 }
 
 /// Kart arka yüzünde hangi görünümün açık olduğu.
-enum _DeckBackMode { detail, search, flagged }
+enum _DeckBackMode { detail, search, flagged, batch }
 
 class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     with TickerProviderStateMixin {
@@ -731,7 +731,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   _DeckBackMode _backMode = _DeckBackMode.detail;
 
   /// Üstteki mini kartlarla açılan "Seçilenler / Seçilmeyenler" katmanı.
-  bool _isBatchOverlayOpen = false;
   bool _isCategoryOverlayOpen = false;
   bool _batchShowsSelected = true;
 
@@ -1017,7 +1016,8 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
 
   /// Ön yüzün sağ üstündeki büyüteç / bayrak butonları: kartı çevirir ve
   /// arka yüzde mekan detayı yerine "Manuel Mekan Arama" ya da "Flaglenen
-  /// Mekanlar" görünümünü açar (Stitch Discovery Deck v8).
+  /// Mekanlar" görünümünü açar (Stitch Discovery Deck v8). v9: üstteki mini
+  /// kartlar da "Seçimleriniz"i ([_DeckBackMode.batch]) arka yüzde açar.
   void _openBackList(_DeckBackMode mode) {
     final vm = widget.viewModel;
     if (mode == _DeckBackMode.search && vm.isSwipeDeckRemoteEnabled) {
@@ -1072,7 +1072,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     HapticFeedback.selectionClick();
     setState(() {
       if (toBack) _backMode = mode;
-      _isBatchOverlayOpen = false;
       _isCategoryOverlayOpen = false;
       _flipFromAngle = _flipToAngle;
       _flipToAngle = _flipToAngle + (direction >= 0 ? math.pi : -math.pi);
@@ -1158,23 +1157,48 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     }
   }
 
+  /// Seçimleriniz (mini kart seçkisi) kartın arka yüzünde mi açık?
+  bool get _isBatchOpen =>
+      _isShowingBack && _backMode == _DeckBackMode.batch;
+
+  /// v9: üstteki mini kartlar kartı çevirip arka yüzde "Seçimleriniz"i açar;
+  /// tekrar dokunmak (ya da çevirme butonu) ön yüze döndürür.
   void _setBatchOverlayOpen(bool open) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _isBatchOverlayOpen = open;
-      if (open) {
-        _batchShowsSelected = true;
-        _isCategoryOverlayOpen = false;
-      }
-    });
+    if (open) {
+      _batchShowsSelected = true;
+      _openBackList(_DeckBackMode.batch);
+    } else if (_isShowingBack) {
+      _flipBy(-1);
+    }
   }
 
-  /// Tasarım: kategori katmanı açılınca mini kart seçki katmanı kapanır.
   void _setCategoryOverlayOpen(bool open) {
-    setState(() {
-      _isCategoryOverlayOpen = open;
-      if (open) _isBatchOverlayOpen = false;
-    });
+    setState(() => _isCategoryOverlayOpen = open);
+  }
+
+  /// Arka yüzde arama / kaydedilenler / seçimler açıkken üst barda mini kart
+  /// yığını yerine gösterilen başlık (v9).
+  ({String title, PhosphorIconData icon})? get _topModeHeader {
+    if (!_isShowingBack) return null;
+    switch (_backMode) {
+      case _DeckBackMode.search:
+        return (
+          title: 'Arama',
+          icon: PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.bold),
+        );
+      case _DeckBackMode.flagged:
+        return (
+          title: 'Kaydedilenler',
+          icon: PhosphorIcons.flag(PhosphorIconsStyle.fill),
+        );
+      case _DeckBackMode.batch:
+        return (
+          title: 'Seçimleriniz',
+          icon: PhosphorIcons.stack(PhosphorIconsStyle.bold),
+        );
+      case _DeckBackMode.detail:
+        return null;
+    }
   }
 
   Widget _buildEmptyStateBody(BuildContext context) {
@@ -1251,17 +1275,31 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           face = Transform(
             alignment: Alignment.center,
             transform: Matrix4.rotationY(math.pi),
-            child: _backMode == _DeckBackMode.search
-                ? DiscoveryDeckSearchFace(
-                    key: const ValueKey<String>('swipe-card-back-search'),
-                    viewModel: vm,
-                    onFlipToFront: () => _flipBy(-1),
-                  )
-                : DiscoveryDeckFlaggedFace(
-                    key: const ValueKey<String>('swipe-card-back-flagged'),
-                    viewModel: vm,
-                    onFlipToFront: () => _flipBy(-1),
-                  ),
+            child: switch (_backMode) {
+              _DeckBackMode.search => DiscoveryDeckSearchFace(
+                key: const ValueKey<String>('swipe-card-back-search'),
+                viewModel: vm,
+                onFlipToFront: () => _flipBy(-1),
+              ),
+              _DeckBackMode.flagged => DiscoveryDeckFlaggedFace(
+                key: const ValueKey<String>('swipe-card-back-flagged'),
+                viewModel: vm,
+                onFlipToFront: () => _flipBy(-1),
+              ),
+              _ => ListenableBuilder(
+                key: const ValueKey<String>('swipe-card-back-batch'),
+                listenable: vm,
+                builder: (context, _) => DiscoveryDeckBatchOverlay(
+                  viewModel: vm,
+                  showSelected: _batchShowsSelected,
+                  onTabChanged: (bool selected) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _batchShowsSelected = selected);
+                  },
+                  onClose: () => _setBatchOverlayOpen(false),
+                ),
+              ),
+            },
           );
         } else if (showBack && currentPlace != null) {
           face = Transform(
@@ -1353,8 +1391,13 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           children: [
             DiscoveryDeckTopBar(
               selectedPlaces: vm.selectedDeckPlaces,
-              isBatchOpen: _isBatchOverlayOpen,
-              onToggleBatch: () => _setBatchOverlayOpen(!_isBatchOverlayOpen),
+              isBatchOpen: _isBatchOpen,
+              onToggleBatch: () => _setBatchOverlayOpen(!_isBatchOpen),
+              modeTitle: _topModeHeader?.title,
+              modeIcon: _topModeHeader?.icon,
+              showNextStep: !_isShowingBack ||
+                  (_backMode != _DeckBackMode.search &&
+                      _backMode != _DeckBackMode.flagged),
               onNextStep: () {
                 HapticFeedback.mediumImpact();
                 vm.openDayPlanningStage();
@@ -1378,23 +1421,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                           vm.setDeckPlaceCategories(selection);
                         },
                         onClose: () => _setCategoryOverlayOpen(false),
-                      ),
-                    ),
-
-                  // Mini kart seçki katmanı (üstteki mini kartlarla açılır)
-                  if (_isBatchOverlayOpen)
-                    Positioned.fill(
-                      child: ListenableBuilder(
-                        listenable: vm,
-                        builder: (context, _) => DiscoveryDeckBatchOverlay(
-                          viewModel: vm,
-                          showSelected: _batchShowsSelected,
-                          onTabChanged: (bool selected) {
-                            HapticFeedback.selectionClick();
-                            setState(() => _batchShowsSelected = selected);
-                          },
-                          onClose: () => _setBatchOverlayOpen(false),
-                        ),
                       ),
                     ),
 

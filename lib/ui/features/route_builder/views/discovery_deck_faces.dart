@@ -19,7 +19,8 @@ import 'place_detail_sheet_sections.dart';
 //   geri al, çevirme ipucu + mekan adı, pas geç / rotaya ekle
 // - Arka yüz: mekan detayı (kategori, puan, süre/kapanış, özet, fotoğraflar,
 //   adres & bugünkü saatler, Pas Geç / Rotaya Ekle)
-// - Mini kart seçki katmanı: Seçilenler / Seçilmeyenler 3 sütunlu ızgara
+// - Mini kart seçkisi (Seçimleriniz): kartın arka yüzünde Seçilenler /
+//   Seçilmeyenler 2 sütunlu ızgara (v9)
 // - Kategori katmanı: ızgara butonuyla açılan 2 sütunlu "Kategoriler" paneli
 //   (çoklu seçim, Temizle / Uygula)
 // - Ön yüzün sağ üstündeki bayrak / büyüteç butonları kartı çevirip arka
@@ -98,12 +99,23 @@ class DiscoveryDeckTopBar extends StatefulWidget {
     required this.isBatchOpen,
     required this.onToggleBatch,
     required this.onNextStep,
+    this.modeTitle,
+    this.modeIcon,
+    this.showNextStep = true,
   });
 
   final List<SwipeDeckPlaceItem> selectedPlaces;
   final bool isBatchOpen;
   final VoidCallback onToggleBatch;
   final VoidCallback onNextStep;
+
+  /// Kart arka yüzünde Arama / Kaydedilenler / Seçimleriniz açıkken mini
+  /// kart yığını yerine gösterilen başlık (tasarım v9).
+  final String? modeTitle;
+  final PhosphorIconData? modeIcon;
+
+  /// Arama ve Kaydedilenler açıkken sonraki adım hapı gizlenir.
+  final bool showNextStep;
 
   @override
   State<DiscoveryDeckTopBar> createState() => _DiscoveryDeckTopBarState();
@@ -147,10 +159,53 @@ class _DiscoveryDeckTopBarState extends State<DiscoveryDeckTopBar> {
     return Row(
       key: const ValueKey<String>('swipe-deck-top-bar'),
       children: [
+        if (widget.modeTitle != null)
+          Expanded(
+            child: SizedBox(
+             height: 36,
+             child: Row(
+              key: const ValueKey<String>('swipe-deck-top-mode-header'),
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: accent.withValues(alpha: 0.2),
+                    border: Border.all(color: accent.withValues(alpha: 0.4)),
+                  ),
+                  alignment: Alignment.center,
+                  child: PhosphorIcon(
+                    widget.modeIcon ??
+                        PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.bold),
+                    size: 17,
+                    color: BeenHereColors.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    widget.modeTitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 20,
+                      height: 1.0,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      color: BeenHereColors.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+             ),
+            ),
+          )
+        else
         // Mini yığın, sağdaki hapın bıraktığı genişlikte yatay kaydırılabilir:
         // tüm seçili mekanlar dizilir, sığmayanlara parmakla kaydırılarak
         // ulaşılır.
-        Expanded(
+          Expanded(
           child: SingleChildScrollView(
             key: const ValueKey<String>('swipe-deck-mini-deck-scroll'),
             controller: _stackScroll,
@@ -217,6 +272,7 @@ class _DiscoveryDeckTopBarState extends State<DiscoveryDeckTopBar> {
             ),
           ),
         ),
+        if (widget.showNextStep) ...[
         const SizedBox(width: 12),
         Semantics(
           button: true,
@@ -265,6 +321,7 @@ class _DiscoveryDeckTopBarState extends State<DiscoveryDeckTopBar> {
             ),
           ),
         ),
+        ],
       ],
     );
   }
@@ -1320,20 +1377,27 @@ class DiscoveryDeckBatchOverlay extends StatelessWidget {
     final dismissed = viewModel.dismissedDeckPlaces;
     final places = showSelected ? selected : dismissed;
 
-    return ClipRRect(
+    // v9: seçki artık katman değil, kartın arka yüzünde açılır.
+    return Container(
       key: const ValueKey<String>('swipe-deck-batch-overlay'),
-      borderRadius: BorderRadius.circular(24),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          color: BeenHereColors.background.withValues(alpha: 0.95),
-          padding: const EdgeInsets.all(20),
-          child: Column(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: BeenHereColors.background,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: BeenHereColors.borderSubtle),
+      ),
+      padding: const EdgeInsets.all(20),
+      child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  Container(
+                  Expanded(
+                   child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
                     padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(
                       color: BeenHereColors.surface.withValues(alpha: 0.6),
@@ -1357,25 +1421,34 @@ class DiscoveryDeckBatchOverlay extends StatelessWidget {
                         ),
                       ],
                     ),
-                  ),
-                  const Spacer(),
-                  Material(
-                    color: BeenHereColors.surface,
-                    shape: CircleBorder(
-                      side: BorderSide(color: BeenHereColors.borderSubtle),
                     ),
-                    child: InkWell(
-                      key: const ValueKey<String>('swipe-deck-batch-close'),
-                      customBorder: const CircleBorder(),
-                      onTap: onClose,
-                      child: SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: Center(
-                          child: PhosphorIcon(
-                            PhosphorIcons.x(PhosphorIconsStyle.bold),
-                            size: 15,
-                            color: BeenHereColors.textSecondary,
+                    ),
+                   ),
+                  ),
+                  const SizedBox(width: 8),
+                  Semantics(
+                    button: true,
+                    label: 'Kartın ön yüzüne dön',
+                    child: Material(
+                      color: BeenHereColors.surfaceContainerHigh,
+                      shape: CircleBorder(
+                        side: BorderSide(color: BeenHereColors.outlineVariant),
+                      ),
+                      child: InkWell(
+                        key: const ValueKey<String>('swipe-deck-batch-close'),
+                        customBorder: const CircleBorder(),
+                        onTap: onClose,
+                        child: SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Center(
+                            child: PhosphorIcon(
+                              PhosphorIcons.arrowsClockwise(
+                                PhosphorIconsStyle.bold,
+                              ),
+                              size: 17,
+                              color: BeenHereColors.onSurface,
+                            ),
                           ),
                         ),
                       ),
@@ -1403,10 +1476,10 @@ class DiscoveryDeckBatchOverlay extends StatelessWidget {
                         physics: const BouncingScrollPhysics(),
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 3,
+                              crossAxisCount: 2,
                               mainAxisSpacing: 8,
                               crossAxisSpacing: 8,
-                              childAspectRatio: 0.72,
+                              childAspectRatio: 1.0,
                             ),
                         itemCount: places.length,
                         itemBuilder: (_, i) =>
@@ -1415,8 +1488,6 @@ class DiscoveryDeckBatchOverlay extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 }

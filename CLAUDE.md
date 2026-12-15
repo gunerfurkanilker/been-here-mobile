@@ -22,10 +22,10 @@ Flutter uygulaması (`http` paketi, ChangeNotifier tabanlı view model'ler). Bac
 `route_swipe_deck_screen.dart`, `RouteCreationStage` değerine göre aşamayı seçer:
 - `modeSelection`: aynı dosyada `_RouteModeSelectionStageView`. `privateToursRedirect`: `_PrivateToursRedirectStageView`.
 - `swipeDeck`: aynı dosyada `_RouteSwipeDeckStageView` (deste, yükleme/hata/boş durumları, rota ayarları sheet'i, `_DecisionVeil` animasyonu).
-  - Kartın ön/arka yüzü, üst bar, kategori ve batch overlay: `discovery_deck_faces.dart` (`DiscoveryDeckTopBar`, `DiscoveryDeckFrontFace`, `DiscoveryDeckBackFace`, `DiscoveryDeckCategoryOverlay`, `DiscoveryDeckBatchOverlay`).
+  - Kartın ön/arka yüzü, üst bar, kategori ve batch overlay: `discovery_deck_faces.dart` (`DiscoveryDeckTopBar`, `DiscoveryDeckFrontFace`, `DiscoveryDeckBackFace`, `DiscoveryDeckCategoryOverlay`, `DiscoveryDeckBatchOverlay` (seçimler, kart arkasında)).
   - Mekan detay bölümleri (başlık, istatistik, fotoğraf, adres, açılış saatleri): `place_detail_sheet_sections.dart`; veri: `lib/domain/models/place_detail_info.dart`.
   - Konum filtresi gövdesi: `route_parameters_selectors.dart` (`RouteLocationsSelectorBody`).
-  - Ön yüzün sağ üstündeki büyüteç / bayrak butonları kartı çevirir; arka yüzde mekan detayı yerine `discovery_deck_back_lists.dart` açılır (`DiscoveryDeckSearchFace`: elle mekan arama + Google yedek arama, `DiscoveryDeckFlaggedFace`: flaglenen mekanlar, `GET /routes/discovery-deck/flagged`).
+  - Ön yüzün sağ üstündeki büyüteç / bayrak butonları kartı çevirir; arka yüzde mekan detayı yerine `discovery_deck_back_lists.dart` açılır (`DiscoveryDeckSearchFace`: tür hapları, Keşif Listesi / Arama Sonuçları / Google grupları; `DiscoveryDeckFlaggedFace`: Keşif Listelerin, liste hapları, `GET /routes/discovery-deck/flagged`). Üstteki mini kartlar da "Seçimleriniz"i (`DiscoveryDeckBatchOverlay`) arka yüzde açar; arka yüz açıkken `DiscoveryDeckTopBar` başlık gösterir (Arama / Kaydedilenler / Seçimleriniz).
 - `dayPlanning`: `route_day_planning_view.dart`; tarih ve bütçe sheet'leri `route_date_selector_step.dart`, `route_budget_selector_step.dart`.
 - `requirements`: `route_requirements_view.dart` (konaklama, ulaşım, evraklar, son özet sheet'i).
 - Aşama üst barı (planlama ve gereksinimler): `route_stage_top_bar.dart`.

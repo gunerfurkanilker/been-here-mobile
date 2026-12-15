@@ -36,6 +36,7 @@ Map<String, dynamic> _place(
   String city, {
   List<String> listIds = const <String>[],
   double? rating,
+  List<String> deckCategories = const <String>[],
 }) =>
     <String, dynamic>{
       'id': id,
@@ -48,12 +49,22 @@ Map<String, dynamic> _place(
       'supported_modes': <String>['ORIGINAL_ROUTE'],
       'average_rating': ?rating,
       if (listIds.isNotEmpty) 'is_flagged': true,
-      if (listIds.isNotEmpty) 'flagged_in_list_ids': listIds,
+      if (listIds.isNotEmpty)
+        'flagged_in_lists': <Map<String, String>>[
+          for (final id in listIds)
+            <String, String>{'id': id, 'title': _listTitles[id] ?? id},
+        ],
+      'deck_categories': deckCategories,
     };
+
+const Map<String, String> _listTitles = <String, String>{
+  'list-a': 'Kafe Listesi',
+  'list-b': 'Müze Listesi',
+};
 
 void main() {
   testWidgets(
-    'Bayrak butonu kartı çevirip flaglenen mekanları gösterir; şehir filtresi, rotaya ekleme ve flag kaldırma çalışır',
+    'Bayrak butonu kartı çevirip Keşif Listelerin\'i açar; liste hapları, üst bar başlığı ve rotaya ekleme çalışır',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(375, 667);
       tester.view.devicePixelRatio = 1.0;
@@ -63,7 +74,6 @@ void main() {
       });
 
       final flaggedRequests = <Uri>[];
-      final deleteRequests = <String>[];
       final mockClient = MockClient((http.Request request) async {
         final path = request.url.path;
         if (path == '/routes/discovery-deck') {
@@ -90,14 +100,14 @@ void main() {
               _place('f-2', 'Vieux Port', 'Marsilya', listIds: <String>['list-a']),
             ],
             'count': 2,
+            'lists': <Map<String, dynamic>>[
+              <String, dynamic>{'id': 'list-a', 'title': 'Kafe Listesi', 'item_count': 2},
+              <String, dynamic>{'id': 'list-b', 'title': 'Müze Listesi', 'item_count': 1},
+            ],
           });
         }
         if (path == '/routes/deck-travelers') {
           return _json(<String, dynamic>{'items': <dynamic>[], 'count': 0});
-        }
-        if (request.method == 'DELETE' && path.startsWith('/places/lists/')) {
-          deleteRequests.add(path);
-          return _json(<String, dynamic>{'removed': true});
         }
         return http.Response('Not found', 404);
       });
@@ -134,18 +144,35 @@ void main() {
         find.byKey(const ValueKey<String>('swipe-deck-flagged-face')),
         findsOneWidget,
       );
-      expect(find.text('Flaglenen Mekanlar'), findsOneWidget);
+      expect(find.text('Keşif Listelerin'), findsOneWidget);
+      expect(find.textContaining('2 liste'), findsOneWidget);
+      // Üst bar: mini kartlar yerine başlık, sonraki adım hapı gizli
+      expect(find.text('Kaydedilenler'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('swipe-deck-preview-button')),
+        findsNothing,
+      );
+      expect(find.text('Tüm kayıtlı mekanlar'), findsOneWidget);
       expect(find.text('Café de Flore'), findsOneWidget);
-      expect(find.text('Vieux Port'), findsOneWidget);
+      expect(find.text('Kafe Listesi +1'), findsOneWidget);
       expect(find.text('2 mekan'), findsOneWidget);
 
-      // Şehir hapı listeyi süzer
-      await tester.tap(
-        find.byKey(const ValueKey<String>('flagged-chip-Marsilya')),
+      // Liste hapı listeyi süzer
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('flagged-chip-list-b')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Café de Flore'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey<String>('flagged-chip-list-b')));
+      await tester.pumpAndSettle();
+      expect(find.text('Vieux Port'), findsNothing);
       expect(find.text('1 mekan'), findsOneWidget);
+      expect(find.text('Müze Listesi'), findsWidgets);
+      await tester.dragUntilVisible(
+        find.byKey(const ValueKey<String>('flagged-chip-all')),
+        find.byKey(const ValueKey<String>('flagged-chips')),
+        const Offset(200, 0),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey<String>('flagged-chip-all')));
       await tester.pumpAndSettle();
 
@@ -157,19 +184,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(vm.selectedDeckPlaces.map((p) => p.id), isNot(contains('f-2')));
 
-      // Flag kaldırma: mekan tüm listelerinden çıkarılır
-      await tester.tap(
-        find.byKey(const ValueKey<String>('flagged-remove-f-1')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Café de Flore'), findsNothing);
-      expect(find.text('1 mekan'), findsOneWidget);
-      expect(deleteRequests, <String>[
-        '/places/lists/list-a/items/f-1',
-        '/places/lists/list-b/items/f-1',
-      ]);
-
-      // Ön yüze dönüş
+      // Ön yüze dönüş: üst bar eski haline döner
       await tester.tap(
         find.byKey(const ValueKey<String>('deck-back-list-flip-to-front')),
       );
@@ -178,7 +193,35 @@ void main() {
         find.byKey(const ValueKey<String>('swipe-deck-flagged-face')),
         findsNothing,
       );
+      expect(find.text('Kaydedilenler'), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('swipe-deck-preview-button')),
+        findsOneWidget,
+      );
       expect(find.text('Eyfel Kulesi'), findsOneWidget);
+
+      // Mini kartlar: Seçimleriniz kartın arka yüzünde açılır
+      await tester.tap(
+        find.byKey(const ValueKey<String>('swipe-deck-mini-deck-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('swipe-deck-batch-overlay')),
+        findsOneWidget,
+      );
+      expect(find.text('Seçimleriniz'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('swipe-deck-preview-button')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('swipe-deck-batch-close')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('swipe-deck-batch-overlay')),
+        findsNothing,
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       vm.dispose();
@@ -186,7 +229,108 @@ void main() {
     },
   );
 
-  testWidgets('Flaglenen mekan yoksa boş durum gösterilir', (
+  testWidgets(
+    'Arama sonuçları Keşif Listesi / Arama Sonuçları gruplarında, tür haplarıyla süzülür',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(375, 667);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final mockClient = MockClient((http.Request request) async {
+        final path = request.url.path;
+        if (path == '/routes/discovery-deck') {
+          final q = request.url.queryParameters['q'] ?? '';
+          return _json(<String, dynamic>{
+            'mode': 'PLACES',
+            'items': q.isEmpty
+                ? <Map<String, dynamic>>[
+                    _place('deck-1', 'Eyfel Kulesi', 'Paris',
+                        deckCategories: <String>['SCENIC']),
+                    _place('deck-2', 'Louvre Müzesi', 'Paris',
+                        deckCategories: <String>['MUSEUM_ART']),
+                  ]
+                : <Map<String, dynamic>>[
+                    _place('deck-2', 'Louvre Müzesi', 'Paris',
+                        deckCategories: <String>['MUSEUM_ART']),
+                    _place('db-1', 'Café Louvre', 'Paris',
+                        deckCategories: <String>['CAFE_PASTRY']),
+                  ],
+            'count': 2,
+          });
+        }
+        if (path == '/routes/deck-travelers') {
+          return _json(<String, dynamic>{'items': <dynamic>[], 'count': 0});
+        }
+        return http.Response('Not found', 404);
+      });
+      final apiClient = BeenHereApiClient(
+        baseUrl: 'https://api.beenhere.test',
+        client: mockClient,
+      );
+      final vm = RouteBuilderViewModel(
+        routesApiService: RoutesApiService(apiClient: apiClient),
+      );
+      vm.toggleCitySelection(_country('FR').cities.first);
+      vm.enterRouteCreationFlow();
+      vm.openOriginalRouteSwipeDeck();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BeenHereTheme.darkTheme,
+          home: Scaffold(body: RouteBuilderScreen(viewModel: vm)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('swipe-deck-manual-search-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Arama'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('manual-place-search-input')),
+        'Louvre',
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      expect(find.text('Sınıflandırılmış sonuçlar'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('search-group-deck')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('search-group-db')),
+        findsOneWidget,
+      );
+      expect(find.text('Louvre Müzesi'), findsOneWidget);
+      expect(find.text('Café Louvre'), findsOneWidget);
+      expect(find.text('2 sonuç'), findsOneWidget);
+
+      // Tür hapı: Kafe & Pastane
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('manual-search-chip-CAFE_PASTRY')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('manual-search-chip-CAFE_PASTRY')));
+      await tester.pumpAndSettle();
+      expect(find.text('Louvre Müzesi'), findsNothing);
+      expect(find.text('Café Louvre'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('search-group-deck')),
+        findsNothing,
+      );
+      expect(find.text('1 sonuç'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      vm.dispose();
+      apiClient.close();
+    },
+  );
+
+  testWidgets('Kayıtlı mekan yoksa boş durum gösterilir', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(375, 667);
@@ -212,6 +356,7 @@ void main() {
           'mode': 'PLACES',
           'items': <dynamic>[],
           'count': 0,
+          'lists': <dynamic>[],
         });
       }
       if (path == '/routes/deck-travelers') {
@@ -262,7 +407,8 @@ void main() {
       find.byKey(const ValueKey<String>('swipe-deck-manual-search-face')),
       findsOneWidget,
     );
-    expect(find.text('Önerilen mekanlar'), findsOneWidget);
+    expect(find.text('Sınıflandırılmış sonuçlar'), findsOneWidget);
+    expect(find.text('Keşif Listesi'), findsOneWidget);
     expect(find.text('1 sonuç'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());

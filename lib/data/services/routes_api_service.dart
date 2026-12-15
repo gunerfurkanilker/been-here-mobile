@@ -97,9 +97,10 @@ class RoutesApiService {
 
   /// `GET /routes/discovery-deck/flagged`
   ///
-  /// Keşif Destesi "Flaglenen Mekanlar" görünümü: kullanıcının kişisel
-  /// listelerine eklediği mekanlar, destede seçili ülkelerle sınırlı.
-  Future<List<DeckFlaggedPlace>> fetchFlaggedDeckPlaces({
+  /// Keşif Destesi "Keşif Listelerin" görünümü: kullanıcının kişisel
+  /// listelerine eklediği mekanlar (destede seçili ülkelerle sınırlı) ve
+  /// kullanıcının tüm listeleri.
+  Future<DeckFlaggedPlacesResult> fetchFlaggedDeckPlaces({
     Iterable<String>? countries,
     String lang = 'tr',
   }) async {
@@ -117,11 +118,21 @@ class RoutesApiService {
     );
     final map = _requireMap(payload, '/routes/discovery-deck/flagged');
     final rawItems = map['items'] is List ? map['items'] as List : const [];
-    return rawItems
-        .whereType<Map>()
-        .map((item) => DeckFlaggedPlace.fromJson(Map<String, dynamic>.from(item)))
-        .where((flagged) => flagged.place.id.isNotEmpty)
-        .toList(growable: false);
+    final rawLists = map['lists'] is List ? map['lists'] as List : const [];
+    return DeckFlaggedPlacesResult(
+      places: rawItems
+          .whereType<Map>()
+          .map(
+            (item) => DeckFlaggedPlace.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .where((flagged) => flagged.place.id.isNotEmpty)
+          .toList(growable: false),
+      lists: rawLists
+          .whereType<Map>()
+          .map((l) => DeckSavedList.fromJson(Map<String, dynamic>.from(l)))
+          .where((l) => l.id.isNotEmpty)
+          .toList(growable: false),
+    );
   }
 
   /// `POST /routes/discovery-deck/google-search`

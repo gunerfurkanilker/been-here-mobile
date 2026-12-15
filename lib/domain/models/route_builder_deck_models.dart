@@ -49,6 +49,14 @@ enum DeckPlaceCategory {
   const DeckPlaceCategory(this.apiValue, this.label);
   final String apiValue;
   final String label;
+
+  static DeckPlaceCategory? fromApiValue(String raw) {
+    final normalized = raw.trim().toUpperCase();
+    for (final c in DeckPlaceCategory.values) {
+      if (c.apiValue == normalized) return c;
+    }
+    return null;
+  }
 }
 
 /// Mekan kaydırma destesi gezgin filtresi kapsamı (Varsayılan: Yerel Gezginler)
@@ -175,6 +183,7 @@ class SwipeDeckPlaceItem {
     this.shortSummary,
     this.aiOverviewSummary,
     this.detail = PlaceDetailInfo.empty,
+    this.deckCategories = const <DeckPlaceCategory>{},
   });
 
   final String id;
@@ -193,6 +202,10 @@ class SwipeDeckPlaceItem {
 
   /// Mekan detay sheet'i için ek bilgiler (kategori, puan, adres, saatler...).
   final PlaceDetailInfo detail;
+
+  /// Mekanın girdiği deste kategorileri (backend `deck_categories`,
+  /// Google türlerinden türetilir). Arama listesindeki tür hapları kullanır.
+  final Set<DeckPlaceCategory> deckCategories;
 
   factory SwipeDeckPlaceItem.fromJson(Map<String, dynamic> json) {
     final id = (json['id'] ?? '').toString().trim();
@@ -258,6 +271,11 @@ class SwipeDeckPlaceItem {
       shortSummary: shortSummary,
       aiOverviewSummary: aiOverviewSummary,
       detail: PlaceDetailInfo.fromJson(json),
+      deckCategories: Set<DeckPlaceCategory>.unmodifiable(<DeckPlaceCategory>{
+        if (json['deck_categories'] is List)
+          for (final raw in json['deck_categories'] as List)
+            if (raw != null) ?DeckPlaceCategory.fromApiValue(raw.toString()),
+      }),
     );
   }
 
@@ -605,26 +623,71 @@ class DeckGoogleSearchResult {
   final List<String> searchedCountryLabels;
 }
 
-/// Keşif Destesi "Flaglenen Mekanlar" öğesi
+/// Kullanıcının kişisel mekan listesi (Keşif Listelerin hapları).
+class DeckSavedList {
+  const DeckSavedList({
+    required this.id,
+    required this.title,
+    this.itemCount = 0,
+  });
+
+  factory DeckSavedList.fromJson(Map<String, dynamic> json) {
+    return DeckSavedList(
+      id: (json['id'] ?? '').toString().trim(),
+      title: (json['title'] ?? '').toString().trim(),
+      itemCount: json['item_count'] is num
+          ? (json['item_count'] as num).toInt()
+          : 0,
+    );
+  }
+
+  final String id;
+  final String title;
+
+  /// Listede, destede seçili ülkelerdeki mekan sayısı.
+  final int itemCount;
+}
+
+/// Keşif Destesi "Keşif Listelerin" öğesi
 /// (`GET /routes/discovery-deck/flagged`): deste kart formatındaki mekan ve
-/// mekanın bulunduğu kişisel liste kimlikleri (flag kaldırmak için).
+/// mekanın bulunduğu kişisel listeler.
 class DeckFlaggedPlace {
-  const DeckFlaggedPlace({required this.place, required this.listIds});
+  const DeckFlaggedPlace({required this.place, required this.lists});
 
   factory DeckFlaggedPlace.fromJson(Map<String, dynamic> json) {
-    final rawListIds = json['flagged_in_list_ids'];
+    final rawLists = json['flagged_in_lists'];
+    final lists = <DeckSavedList>[
+      if (rawLists is List)
+        for (final raw in rawLists.whereType<Map>())
+          DeckSavedList.fromJson(Map<String, dynamic>.from(raw)),
+    ];
+    // Eski yanıt biçimi: yalnızca liste kimlikleri.
+    if (lists.isEmpty && json['flagged_in_list_ids'] is List) {
+      for (final id in json['flagged_in_list_ids'] as List) {
+        final trimmed = id?.toString().trim() ?? '';
+        if (trimmed.isNotEmpty) {
+          lists.add(DeckSavedList(id: trimmed, title: ''));
+        }
+      }
+    }
     return DeckFlaggedPlace(
       place: SwipeDeckPlaceItem.fromJson(json),
-      listIds: List<String>.unmodifiable(
-        rawListIds is List
-            ? rawListIds
-                .map((id) => id?.toString().trim() ?? '')
-                .where((id) => id.isNotEmpty)
-            : const <String>[],
+      lists: List<DeckSavedList>.unmodifiable(
+        lists.where((l) => l.id.isNotEmpty),
       ),
     );
   }
 
   final SwipeDeckPlaceItem place;
-  final List<String> listIds;
+  final List<DeckSavedList> lists;
+
+  bool isInList(String listId) => lists.any((l) => l.id == listId);
+}
+
+/// `GET /routes/discovery-deck/flagged` yanıtı.
+class DeckFlaggedPlacesResult {
+  const DeckFlaggedPlacesResult({required this.places, required this.lists});
+
+  final List<DeckFlaggedPlace> places;
+  final List<DeckSavedList> lists;
 }
