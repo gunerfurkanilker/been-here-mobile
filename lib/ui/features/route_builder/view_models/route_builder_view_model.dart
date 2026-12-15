@@ -6685,11 +6685,11 @@ class RouteBuilderViewModel extends ChangeNotifier
 
     try {
       final lang = _geographyStore?.lang ?? 'tr';
-      // Metinli arama destede seçili ülkelerin genelinde yapılır (şehir
-      // filtresi uygulanmaz); boş metinde deste gibi seçili şehirler listelenir.
+      // Arama destedeki konum filtresiyle aynıdır: seçili ülkeler ve
+      // (seçildiyse) seçili şehirler.
       final results = await _routesApiService!.fetchSwipeDeckPlaces(
         countries: effectiveSelectedCountryCodes,
-        cities: trimmed.isEmpty ? effectiveSelectedCityNames : null,
+        cities: effectiveSelectedCityNames,
         query: trimmed.isNotEmpty ? trimmed : null,
         sort: trimmed.isNotEmpty ? 'HYPE' : 'RANDOM',
         lang: lang,
@@ -6715,8 +6715,25 @@ class RouteBuilderViewModel extends ChangeNotifier
     }
   }
 
-  /// Google araması yapılacak ülkeler: destede seçili ülkeler (şehir seçimi
-  /// ne olursa olsun arama ülke genelinde yapılır).
+  /// Google araması yapılacak şehirler: destede seçili şehirler. Boş değilse
+  /// arama ülke geneli yerine yalnızca bu şehirlerde yapılır.
+  List<DeckSearchCity> get manualGoogleSearchCities {
+    final cities = <DeckSearchCity>[];
+    final seen = <String>{};
+    for (final key in _selectedCityKeys) {
+      final idx = key.indexOf(':');
+      if (idx <= 0 || idx + 1 >= key.length) continue;
+      final code = key.substring(0, idx).trim().toUpperCase();
+      final name = key.substring(idx + 1).trim();
+      if (code.isEmpty || name.isEmpty) continue;
+      if (seen.add('$code:${_normalizeTr(name)}')) {
+        cities.add(DeckSearchCity(countryCode: code, name: name));
+      }
+    }
+    return List<DeckSearchCity>.unmodifiable(cities);
+  }
+
+  /// Google araması yapılacak ülkeler: destede seçili ülkeler.
   List<DeckSearchCountry> get manualGoogleSearchCountries {
     _ensureCatalogCache();
     final codes = effectiveSelectedCountryCodes.toList()..sort();
@@ -6730,13 +6747,17 @@ class RouteBuilderViewModel extends ChangeNotifier
     );
   }
 
-  /// "Aranan konumlar: Almanya, Fransa" satırı için ülke adları (arama sürerken
-  /// seçimden, tamamlanınca backend'in gerçekten aradığı ülkelerden).
+  /// "Aranan konumlar: İstanbul, Roma" satırı için şehir (şehir yoksa ülke)
+  /// adları: arama sürerken seçimden, tamamlanınca backend'in gerçekten
+  /// aradığı konumlardan.
   String get manualGoogleSearchLocationsLabel {
+    final selectedCities = manualGoogleSearchCities;
     final labels = _manualGoogleSearchStatus == ManualGoogleSearchStatus.done &&
             _manualGoogleSearchedCountryLabels.isNotEmpty
         ? _manualGoogleSearchedCountryLabels
-        : manualGoogleSearchCountries.map((c) => c.label).toList();
+        : selectedCities.isNotEmpty
+            ? selectedCities.map((c) => c.name).toList()
+            : manualGoogleSearchCountries.map((c) => c.label).toList();
     return labels.join(', ');
   }
 
@@ -6776,6 +6797,7 @@ class RouteBuilderViewModel extends ChangeNotifier
       final result = await _routesApiService!.searchDeckPlacesOnGoogle(
         query: trimmed,
         countryCodes: countries.map((c) => c.countryCode),
+        cities: manualGoogleSearchCities,
         lang: _geographyStore?.lang ?? 'tr',
       );
       if (_isDisposed || generation != _manualGoogleSearchGeneration) return;

@@ -594,6 +594,23 @@ class RoutePrivateDocumentItem {
 }
 
 /// "Elle Mekan Arama" Google aramasında aranan tek bir ülke.
+/// Elle Mekan Arama'da Google araması yapılacak, destede seçili şehir.
+class DeckSearchCity {
+  const DeckSearchCity({required this.countryCode, required this.name});
+
+  final String countryCode;
+  final String name;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeckSearchCity &&
+      other.countryCode == countryCode &&
+      other.name == name;
+
+  @override
+  int get hashCode => Object.hash(countryCode, name);
+}
+
 class DeckSearchCountry {
   const DeckSearchCountry({required this.countryCode, required this.label});
 
