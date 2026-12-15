@@ -310,21 +310,24 @@ void main() {
       },
     );
 
-    test('Daha fazla sonuç gör sayfaları offset ile ekler, bitince Google seçeneği açılır', () async {
+    test('Daha fazla sonuç gör destede olanları hariç tutar, gelenleri desteye ekler; bitince Google seçeneği açılır', () async {
       final requests = <Uri>[];
+      final all = <Map<String, dynamic>>[
+        _place('p-1', 'Kule 1', 'Paris'),
+        _place('p-2', 'Kule 2', 'Paris'),
+      ];
       final mockClient = MockClient((http.Request request) async {
         if (request.url.path == '/routes/discovery-deck') {
           requests.add(request.url);
-          final offset =
-              int.tryParse(request.url.queryParameters['offset'] ?? '') ?? 0;
+          final excluded =
+              (request.url.queryParameters['exclude_ids'] ?? '').split(',');
+          final rest =
+              all.where((p) => !excluded.contains(p['id'])).toList();
           return _json(<String, dynamic>{
             'mode': 'PLACES',
-            'items': offset == 0
-                ? <Map<String, dynamic>>[_place('p-1', 'Kule 1', 'Paris')]
-                : <Map<String, dynamic>>[_place('p-2', 'Kule 2', 'Paris')],
-            'count': 1,
-            'has_more': offset == 0,
-            'next_offset': offset == 0 ? 1 : null,
+            'items': rest.take(1).toList(),
+            'count': rest.isEmpty ? 0 : 1,
+            'has_more': rest.length > 1,
           });
         }
         return http.Response('Not found', 404);
@@ -345,16 +348,20 @@ void main() {
       await vm.searchDeckPlacesRemote('Kule');
       expect(requests.last.queryParameters['sort'], 'HYPE');
       expect(requests.last.queryParameters['limit'], '20');
+      expect(requests.last.queryParameters.containsKey('offset'), isFalse);
       expect(vm.searchCatalogPlaces('Kule').map((p) => p.id), ['p-1']);
+      // Gelen mekan deste listesine de eklenir.
+      expect(vm.remainingDeckPlaces.map((p) => p.id), ['p-1']);
       expect(vm.canLoadMoreManualSearchResults('Kule'), isTrue);
       expect(vm.shouldOfferManualGoogleSearch('Kule'), isFalse);
 
       await vm.searchDeckPlacesRemote('Kule');
-      expect(requests.last.queryParameters['offset'], '1');
+      expect(requests.last.queryParameters['exclude_ids'], 'p-1');
       expect(
         vm.searchCatalogPlaces('Kule').map((p) => p.id),
         ['p-1', 'p-2'],
       );
+      expect(vm.remainingDeckPlaces.map((p) => p.id), ['p-1', 'p-2']);
       expect(vm.canLoadMoreManualSearchResults('Kule'), isFalse);
       expect(vm.isManualSearchExhausted('Kule'), isTrue);
       expect(vm.shouldOfferManualGoogleSearch('Kule'), isTrue);
@@ -365,6 +372,18 @@ void main() {
       vm.resetManualSearchForQuery('Kulesi');
       expect(vm.searchCatalogPlaces('Kulesi'), isEmpty);
       expect(vm.canLoadMoreManualSearchResults('Kulesi'), isTrue);
+
+      // Aynı metne dönülüp tekrar istenirse destedekiler yine hariç tutulur:
+      // aynı sonuçlar tekrar gelmez.
+      vm.resetManualSearchForQuery('Kule');
+      await vm.searchDeckPlacesRemote('Kule');
+      expect(
+        requests.last.queryParameters['exclude_ids']!.split(','),
+        containsAll(<String>['p-1', 'p-2']),
+      );
+      expect(vm.searchCatalogPlaces('Kule'), isEmpty);
+      expect(vm.isManualSearchExhausted('Kule'), isTrue);
+      expect(vm.remainingDeckPlaces.map((p) => p.id), ['p-1', 'p-2']);
 
       vm.dispose();
       apiClient.close();

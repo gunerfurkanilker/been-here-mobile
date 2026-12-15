@@ -257,7 +257,13 @@ void main() {
                         deckCategories: <String>['MUSEUM_ART']),
                     _place('db-1', 'Café Louvre', 'Paris',
                         deckCategories: <String>['CAFE_PASTRY']),
-                  ],
+                  ]
+                    .where(
+                      (p) => !(request.url.queryParameters['exclude_ids'] ?? '')
+                          .split(',')
+                          .contains(p['id']),
+                    )
+                    .toList(),
             'count': 2,
           });
         }

@@ -5795,7 +5795,6 @@ class RouteBuilderViewModel extends ChangeNotifier
   /// Biriken canlı sonuçların ait olduğu metin ve sayfalama durumu.
   String? _deckManualSearchQuery;
   bool _remoteManualSearchHasMore = true;
-  int _remoteManualSearchNextOffset = 0;
 
   // --- Elle Mekan Arama: Google Places (arama motoru) araması ---
   /// Google araması için gereken en kısa metin (backend ile aynı kural).
@@ -6542,7 +6541,6 @@ class RouteBuilderViewModel extends ChangeNotifier
       _deckManualSearchQuery = null;
       _remoteManualSearchResults = const <SwipeDeckPlaceItem>[];
       _remoteManualSearchHasMore = true;
-      _remoteManualSearchNextOffset = 0;
       _isSearchingRemoteDeckPlaces = false;
       _remoteManualSearchErrorMessage = null;
       _lastCompletedRemoteManualSearchQuery = null;
@@ -6673,6 +6671,10 @@ class RouteBuilderViewModel extends ChangeNotifier
   /// Elle Mekan Arama "Daha fazla sonuç gör": her çağrıda bir sonraki sayfa.
   static const int manualSearchPageSize = 20;
 
+  /// "Daha fazla sonuç gör" isteğinde hariç tutulacak en fazla mekan sayısı
+  /// (URL uzunluğunu sınırlar).
+  static const int maxManualSearchExcludeIds = 300;
+
   /// Arama metni değişince eski metnin canlı sonuçlarını ve süren isteğini
   /// bırakır (ağ isteği atmaz). Yazarken liste yalnızca destede eldeki
   /// mekanlar üzerinden yerel olarak filtrelenir.
@@ -6683,7 +6685,6 @@ class RouteBuilderViewModel extends ChangeNotifier
     _deckManualSearchQuery = null;
     _remoteManualSearchResults = const <SwipeDeckPlaceItem>[];
     _remoteManualSearchHasMore = true;
-    _remoteManualSearchNextOffset = 0;
     _isSearchingRemoteDeckPlaces = false;
     _remoteManualSearchErrorMessage = null;
     _lastCompletedRemoteManualSearchQuery = null;
@@ -6710,8 +6711,8 @@ class RouteBuilderViewModel extends ChangeNotifier
       !_remoteManualSearchHasMore;
 
   /// Elle Mekan Arama "Daha fazla sonuç gör": seçili ülke/şehir ve metinle
-  /// canlı DB'den bir sonraki sayfayı (`sort=HYPE`, `offset`) çeker ve
-  /// sonuçlara ekler. Metin değiştiyse ilk sayfadan başlar.
+  /// canlı DB'den destede olmayan bir sonraki grubu (`sort=HYPE`,
+  /// `exclude_ids`) çeker; sonuçlara ve deste listesine ekler.
   Future<void> searchDeckPlacesRemote(String query) async {
     if (!isSwipeDeckRemoteEnabled) return;
     if (!hasSelectedCityForDeck) {
@@ -6732,7 +6733,12 @@ class RouteBuilderViewModel extends ChangeNotifier
       return;
     }
     final generation = ++_manualSearchGeneration;
-    final offset = _remoteManualSearchNextOffset;
+    // Destede (ve bu aramada) zaten olan mekanlar tekrar istenmez; böylece her
+    // "Daha fazla sonuç gör" yalnızca yeni mekan getirir.
+    final excludeIds = <String>{
+      for (final p in _remoteManualSearchResults) p.id,
+      for (final p in _remoteSwipeDeckPlaces) p.id,
+    }.take(maxManualSearchExcludeIds).toList(growable: false);
     _deckManualSearchQuery = trimmed;
     _isSearchingRemoteDeckPlaces = true;
     _remoteManualSearchErrorMessage = null;
@@ -6751,7 +6757,7 @@ class RouteBuilderViewModel extends ChangeNotifier
         sort: 'HYPE',
         lang: lang,
         limit: manualSearchPageSize,
-        offset: offset,
+        excludeIds: excludeIds,
       );
       if (_isDisposed || generation != _manualSearchGeneration) return;
       final seen = _remoteManualSearchResults.map((p) => p.id).toSet();
@@ -6759,9 +6765,17 @@ class RouteBuilderViewModel extends ChangeNotifier
         ..._remoteManualSearchResults,
         ...page.places.where((p) => seen.add(p.id)),
       ]);
+      // Gelen mekanlar Keşif Destesi'nin listesine de eklenir (sona).
+      final deckIds = _remoteSwipeDeckPlaces.map((p) => p.id).toSet();
+      final newDeckPlaces =
+          page.places.where((p) => deckIds.add(p.id)).toList();
+      if (newDeckPlaces.isNotEmpty) {
+        _remoteSwipeDeckPlaces = List<SwipeDeckPlaceItem>.unmodifiable([
+          ..._remoteSwipeDeckPlaces,
+          ...newDeckPlaces,
+        ]);
+      }
       _remoteManualSearchHasMore = page.hasMore;
-      _remoteManualSearchNextOffset =
-          page.nextOffset ?? offset + page.places.length;
       _lastCompletedRemoteManualSearchQuery = trimmed;
       _hasExecutedRemoteManualSearch = true;
       _isSearchingRemoteDeckPlaces = false;

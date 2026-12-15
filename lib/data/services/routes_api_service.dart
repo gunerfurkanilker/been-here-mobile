@@ -44,7 +44,8 @@ class RoutesApiService {
   }
 
   /// [fetchSwipeDeckPlaces]'in sayfalı hâli: `sort=HYPE` iken [offset] ile
-  /// sonraki sayfa istenir; yanıt `has_more` / `next_offset` taşır (Elle Mekan
+  /// sonraki sayfa istenir; [excludeIds] (ör. destede zaten olan mekanlar)
+  /// sonuçlardan çıkarılır. Yanıt `has_more` / `next_offset` taşır (Elle Mekan
   /// Arama "Daha fazla sonuç gör").
   Future<DeckPlacesPage> fetchSwipeDeckPlacesPage({
     Iterable<String>? countries,
@@ -58,7 +59,13 @@ class RoutesApiService {
     String lang = 'tr',
     int limit = 40,
     int offset = 0,
+    Iterable<String>? excludeIds,
   }) async {
+    final cleanedExcludeIds = (excludeIds ?? const <String>[])
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
     final cleanedCountries = (countries ?? const <String>[])
         .map((c) => c.trim().toUpperCase())
         .where((c) => c.isNotEmpty)
@@ -100,6 +107,8 @@ class RoutesApiService {
         'deck_categories': cleanedDeckCategories.join(','),
       'limit': limit.clamp(1, 50),
       if (normalizedSort == 'HYPE' && offset > 0) 'offset': offset,
+      if (cleanedExcludeIds.isNotEmpty)
+        'exclude_ids': cleanedExcludeIds.join(','),
     };
 
     final payload = await apiClient.get(

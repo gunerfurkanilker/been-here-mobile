@@ -1010,14 +1010,23 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
         final remote = vm.isSwipeDeckRemoteEnabled;
         final trimmed = _query.trim();
 
-        // 1) Keşif Listesi: destedeki mekanlar
-        final deckAll = vm.searchLoadedDeckPlaces(_query);
+        // 2) Arama Sonuçları: bu metin için "Daha fazla sonuç gör" ile gelenler
+        //    (canlıda bunlar desteye de eklenir; Keşif Listesi'nde tekrar edilmez).
+        final catalog = vm.searchCatalogPlaces(_query);
+        final catalogIds = catalog.map((p) => p.id).toSet();
+        // 1) Keşif Listesi: destede eldeki mekanlar (yerel süzme)
+        final localDeck = vm.searchLoadedDeckPlaces(_query);
+        final deckAll = remote
+            ? localDeck
+                  .where((p) => !catalogIds.contains(p.id))
+                  .toList(growable: false)
+            : localDeck;
         final deckIds = deckAll.map((p) => p.id).toSet();
-        // 2) Arama Sonuçları: veritabanı (destede olanlar tekrar edilmez)
-        final dbAll = vm
-            .searchCatalogPlaces(_query)
-            .where((p) => !deckIds.contains(p.id))
-            .toList(growable: false);
+        final dbAll = remote
+            ? catalog
+            : catalog
+                  .where((p) => !deckIds.contains(p.id))
+                  .toList(growable: false);
         // 3) Google Arama Sonuçları: kullanıcı onayıyla
         final googleState = remote && vm.manualGoogleSearchQuery == trimmed
             ? vm.manualGoogleSearchStatus
