@@ -5,6 +5,8 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../../domain/models/place_detail_info.dart';
 import '../../../core/theme/been_here_theme.dart';
 
+export '../../../core/widgets/osm_attribution_note.dart';
+
 /// Mekan detay bottom sheet'inin (Stitch tasarımı) yeniden kullanılabilir
 /// bölümleri. Her bölüm yalnızca verisi varsa çizilir; boş bölümleri gizlemek
 /// çağıranın sorumluluğundadır (`PlaceDetailInfo` alanlarına bakarak).
@@ -407,7 +409,7 @@ class PlaceDetailPhotoStrip extends StatelessWidget {
                         errorBuilder: (_, _, _) =>
                             Image.asset(placeholderAsset, fit: BoxFit.cover),
                       ),
-                      if (photo.author != null)
+                      if (photo.creditLabel != null)
                         Positioned(
                           left: 0,
                           right: 0,
@@ -422,7 +424,7 @@ class PlaceDetailPhotoStrip extends StatelessWidget {
                               ),
                             ),
                             child: Text(
-                              photo.author!,
+                              photo.creditLabel!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
