@@ -59,7 +59,11 @@ void main() {
         ),
       ]);
       expect(vm.searchMode, PlaceSearchMode.globalSearch);
+      // Google Places askıdayken "Google Haritalar'da Ara" kartı gösterilmez.
+      expect(vm.shouldShowNotFoundBannerAtEnd, isFalse);
+      BeenHereApiConfig.googlePlacesEnabled = true;
       expect(vm.shouldShowNotFoundBannerAtEnd, isTrue);
+      BeenHereApiConfig.googlePlacesEnabled = false;
       expect(vm.displayedPlaces.length, 1);
       expect(vm.displayedPlaces.first.id, 'place-it-bellagio');
 

@@ -1,4 +1,5 @@
 import 'json_parsing_utils.dart';
+import 'place_detail_info.dart';
 
 enum ContinentFilter {
   global('GLOBAL', '🌍 Global'),
@@ -328,8 +329,9 @@ class PublishedRouteFeedItem {
 
     final rawPlaceName = json['place_name']?.toString().trim() ?? '';
     final fallbackPlaceName = placeMap?['default_name']?.toString().trim() ?? '';
-    final resolvedPlaceName =
-        rawPlaceName.isNotEmpty ? rawPlaceName : fallbackPlaceName;
+    final resolvedPlaceName = PlaceDataLabels.placeName(
+      rawPlaceName.isNotEmpty ? rawPlaceName : fallbackPlaceName,
+    );
 
     final rawCity = json['city']?.toString().trim() ?? '';
     final fallbackCity = placeMap?['city']?.toString().trim() ?? '';

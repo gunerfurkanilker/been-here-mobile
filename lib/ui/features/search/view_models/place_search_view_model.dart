@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../../data/services/been_here_api_client.dart';
 import '../../../../data/repositories/static_place_discovery_repository.dart';
 import '../../../../data/stores/geography_store.dart';
 import '../../../../data/stores/places_store.dart';
@@ -355,7 +356,8 @@ class PlaceSearchViewModel extends ChangeNotifier
   /// hem Konum Bağımsız Genel Arama modlarında, hem de canlı backend modunda
   /// aktif filtre/boş sonuç durumlarında listenin sonunda görünür.
   bool get shouldShowNotFoundBannerAtEnd =>
-      searchMode == PlaceSearchMode.nearby ||
+      BeenHereApiConfig.googlePlacesEnabled &&
+      (searchMode == PlaceSearchMode.nearby ||
       searchMode == PlaceSearchMode.globalSearch ||
       placeSearchQuery.trim().isNotEmpty ||
       (isUsingRemoteData &&
@@ -364,7 +366,7 @@ class PlaceSearchViewModel extends ChangeNotifier
               selectedDistrictNames.isNotEmpty ||
               selectedCities.isNotEmpty ||
               selectedFullCountryCodes.isNotEmpty ||
-              displayedPlaces.isEmpty));
+              displayedPlaces.isEmpty)));
 
   List<UserFavoritePlaceList> get favoriteLists => isUsingRemoteData
       ? _placesStore!.favoriteLists

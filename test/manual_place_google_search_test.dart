@@ -44,6 +44,10 @@ Map<String, dynamic> _place(String id, String name, String city) =>
 
 void main() {
   group('Elle Mekan Arama — DB yoksa onaylı Google araması', () {
+    // Google Places varsayılan olarak askıda; bu grup açık akışı test eder.
+    setUp(() => BeenHereApiConfig.googlePlacesEnabled = true);
+    tearDown(() => BeenHereApiConfig.googlePlacesEnabled = false);
+
     test('Google araması seçili şehirlerle sınırlıdır', () {
       final vm = RouteBuilderViewModel();
       final turkey = _country('TR');
@@ -365,6 +369,10 @@ void main() {
       expect(vm.canLoadMoreManualSearchResults('Kule'), isFalse);
       expect(vm.isManualSearchExhausted('Kule'), isTrue);
       expect(vm.shouldOfferManualGoogleSearch('Kule'), isTrue);
+      // Google Places askıdayken (varsayılan) Google seçeneği hiç çıkmaz.
+      BeenHereApiConfig.googlePlacesEnabled = false;
+      expect(vm.shouldOfferManualGoogleSearch('Kule'), isFalse);
+      BeenHereApiConfig.googlePlacesEnabled = true;
 
       // Bitmiş aramada tekrar istek atılmaz; metin değişince sıfırlanır.
       await vm.searchDeckPlacesRemote('Kule');

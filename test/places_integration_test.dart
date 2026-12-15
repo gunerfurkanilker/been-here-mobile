@@ -1077,6 +1077,10 @@ void main() {
   // 3. PLACES STORE & VIEWMODEL UZAK DURUM AKIŞLARI
   // ===========================================================================
   group('3. PlacesStore & PlaceSearchViewModel Remote State Flows', () {
+    // Google Places varsayılan olarak askıda; bu grup açık akışı test eder.
+    setUp(() => BeenHereApiConfig.googlePlacesEnabled = true);
+    tearDown(() => BeenHereApiConfig.googlePlacesEnabled = false);
+
     late List<http.Request> requests;
     late Future<http.Response> Function(http.Request request) router;
     late BeenHereApiClient apiClient;
@@ -1995,6 +1999,10 @@ void main() {
   // 4. PLACE SEARCH SCREEN WIDGET ENTEGRASYON TESTLERİ
   // ===========================================================================
   group('4. PlaceSearchScreen Widget Integration Tests (MockClient Remote Mode)', () {
+    // Google Places varsayılan olarak askıda; bu grup açık akışı test eder.
+    setUp(() => BeenHereApiConfig.googlePlacesEnabled = true);
+    tearDown(() => BeenHereApiConfig.googlePlacesEnabled = false);
+
     Future<({
       PlaceSearchViewModel placeVm,
       HomeFeedViewModel homeVm,

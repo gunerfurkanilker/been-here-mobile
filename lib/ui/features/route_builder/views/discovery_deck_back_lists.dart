@@ -384,7 +384,6 @@ class DiscoveryDeckPlaceListRow extends StatelessWidget {
                   color: isOpen ? BeenHereColors.primary : BeenHereColors.error,
                 ),
               ));
-    final hasStatusLine = detail.hasRating || status != null;
 
     return Container(
       key: ValueKey<String>('deck-place-row-${place.id}'),
@@ -461,11 +460,11 @@ class DiscoveryDeckPlaceListRow extends StatelessWidget {
                     color: BeenHereColors.onSurfaceVariant,
                   ),
                 ),
-                if (hasStatusLine) ...[
+                ...[
                   const SizedBox(height: 3),
                   Row(
                     children: [
-                      if (detail.hasRating) ...[
+                      ...[
                         PhosphorIcon(
                           PhosphorIcons.star(PhosphorIconsStyle.fill),
                           size: 12,
@@ -473,7 +472,7 @@ class DiscoveryDeckPlaceListRow extends StatelessWidget {
                         ),
                         const SizedBox(width: 3),
                         Text(
-                          detail.rating!.toStringAsFixed(1),
+                          PlaceDataLabels.rating(detail.rating),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -484,7 +483,7 @@ class DiscoveryDeckPlaceListRow extends StatelessWidget {
                           ),
                         ),
                       ],
-                      if (detail.hasRating && status != null)
+                      if (status != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 5),
                           child: Text(

@@ -8,6 +8,7 @@ import 'package:been_here_mobile/data/services/been_here_api_client.dart';
 import 'package:been_here_mobile/data/services/places_api_service.dart';
 import 'package:been_here_mobile/data/services/routes_api_service.dart';
 import 'package:been_here_mobile/ui/core/theme/been_here_theme.dart';
+import 'package:been_here_mobile/ui/core/widgets/map_app_picker_sheet.dart';
 import 'package:been_here_mobile/ui/features/route_builder/view_models/route_builder_view_model.dart';
 import 'package:been_here_mobile/ui/features/route_builder/views/route_swipe_deck_screen.dart';
 
@@ -97,9 +98,12 @@ void main() {
       expect(d.categoryLabel, 'Pastane');
       expect(d.district, 'Innere Stadt');
       expect(d.rating, closeTo(4.2, 0.001));
-      expect(d.ratingCount, 23100);
-      expect(PlaceDetailInfo.formatCount(d.ratingCount!), '23,1B');
-      expect(d.address, 'Kohlmarkt 14, 1010 Wien');
+      // Google ham verisi (raw_google_payload) okunmaz.
+      expect(d.ratingCount, isNull);
+      expect(d.address, isNull);
+      expect(d.utcOffsetMinutes, isNull);
+      expect(d.openingPeriods, isEmpty);
+      expect(PlaceDetailInfo.formatCount(23100), '23,1B');
       expect(d.latitude, closeTo(48.2087, 1e-6));
       expect(d.longitude, closeTo(16.3671, 1e-6));
       expect(d.gallery.map((p) => p.author), ['Mehmet Yücel', null]);
@@ -108,7 +112,15 @@ void main() {
     });
 
     test('mekan saatine göre açık/kapalı ve kapanış saatini hesaplar', () {
-      final d = SwipeDeckPlaceItem.fromJson(demelPlaceJson()).detail;
+      final d = PlaceDetailInfo(
+        utcOffsetMinutes: 60,
+        weekdayDescriptions: SwipeDeckPlaceItem.fromJson(
+          demelPlaceJson(),
+        ).detail.weekdayDescriptions,
+        openingPeriods: [
+          for (final p in _dailyPeriods(10, 19)) PlaceOpeningPeriod.tryParse(p)!,
+        ],
+      );
       // 2026-12-07 Pazartesi 11:30 UTC = Viyana 12:30 -> açık
       final noonUtc = DateTime.utc(2026, 12, 7, 11, 30);
       expect(d.isOpenAt(noonUtc), isTrue);
@@ -133,21 +145,48 @@ void main() {
     });
 
     test('gece yarısını aşan periyot doğru değerlendirilir', () {
-      final json = demelPlaceJson();
-      (json['raw_google_payload'] as Map)['regularOpeningHours'] = {
-        'periods': [
-          {
+      final d = PlaceDetailInfo(
+        utcOffsetMinutes: 60,
+        openingPeriods: [
+          PlaceOpeningPeriod.tryParse({
             'open': {'day': 5, 'hour': 20, 'minute': 0},
             'close': {'day': 6, 'hour': 2, 'minute': 0},
-          },
+          })!,
         ],
-      };
-      final d = SwipeDeckPlaceItem.fromJson(json).detail;
+      );
       // Cumartesi 00:30 Viyana = Cuma 23:30 UTC
       final lateUtc = DateTime.utc(2026, 12, 11, 23, 30);
       expect(d.isOpenAt(lateUtc), isTrue);
       expect(d.todayClosingLabel(lateUtc), '02:00');
     });
+  });
+
+  test('harita bağlantıları yalnızca koordinat taşır', () {
+    expect(
+      MapLinks.location(MapApp.google, 48.2087, 16.3671).toString(),
+      'https://www.google.com/maps/search/?api=1&query=48.208700%2C16.367100',
+    );
+    expect(
+      MapLinks.directions(MapApp.google, 48.2087, 16.3671).toString(),
+      'https://www.google.com/maps/dir/?api=1&destination=48.208700%2C16.367100',
+    );
+    expect(
+      MapLinks.location(MapApp.apple, 48.2087, 16.3671).toString(),
+      'https://maps.apple.com/?ll=48.208700%2C16.367100&q=48.208700%2C16.367100',
+    );
+    expect(
+      MapLinks.directions(MapApp.apple, 48.2087, 16.3671).toString(),
+      'https://maps.apple.com/?daddr=48.208700%2C16.367100',
+    );
+    // Yandex: pt boylam,enlem; rtext başlangıcı boş = mevcut konum.
+    expect(
+      MapLinks.location(MapApp.yandex, 48.2087, 16.3671).toString(),
+      'https://yandex.com.tr/maps/?pt=16.367100%2C48.208700&z=16&l=map',
+    );
+    expect(
+      MapLinks.directions(MapApp.yandex, 48.2087, 16.3671).toString(),
+      'https://yandex.com.tr/maps/?rtext=~48.208700%2C16.367100&rtt=auto',
+    );
   });
 
   test('groupedOpeningHours art arda aynı saatleri birleştirir', () {
@@ -245,8 +284,25 @@ void main() {
             )
             .first,
       );
-      expect(find.text('Kohlmarkt 14, 1010 Wien'), findsOneWidget);
+      expect(find.text('Adres: Veri yok'), findsOneWidget);
       expect(find.text('Haritada Gör'), findsOneWidget);
+      tester
+          .widget<InkWell>(find.byKey(const ValueKey('place-detail-open-map')))
+          .onTap!();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('map-app-picker-sheet')),
+        findsOneWidget,
+      );
+      for (final app in ['google', 'apple', 'yandex']) {
+        expect(find.byKey(ValueKey('map-app-$app-location')), findsOneWidget);
+        expect(find.byKey(ValueKey('map-app-$app-directions')), findsOneWidget);
+      }
+      expect(find.text('Yandex Haritalar'), findsOneWidget);
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('map-app-picker-sheet'))),
+      ).pop();
+      await tester.pumpAndSettle();
       expect(find.text('Innere Stadt · Viyana'), findsOneWidget);
       expect(find.text('Her gün 10:00–19:00'), findsOneWidget);
       expect(
@@ -393,7 +449,7 @@ void main() {
       expect(vm.currentDeckPlace?.id, 'place-demel-2');
     });
 
-    testWidgets('verisi olmayan bölümler gizlenir', (tester) async {
+    testWidgets('verisi olmayan alanlarda Veri yok yazar', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -432,17 +488,38 @@ void main() {
 
       for (final key in [
         'place-detail-category',
-        'place-detail-open-status',
-        'place-detail-rating',
-        'place-detail-stat-closing',
         'place-detail-vibes',
         'place-detail-photo-dots',
         'place-detail-traveler-tips',
-        'place-detail-address',
-        'place-detail-opening-hours',
+        'place-detail-open-map',
       ]) {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
+      // Boş alanlar gizlenmez, "Veri yok" / "Tanımsız" ibaresi gösterir.
+      for (final key in [
+        'place-detail-open-status',
+        'place-detail-rating',
+        'place-detail-stat-closing',
+        'place-detail-no-photo',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      expect(find.text('Puan: Veri yok'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('place-detail-opening-hours')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('swipe-card-back-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(find.text('Adres: Veri yok'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('place-detail-no-location')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('place-detail-stat-duration')),
         findsOneWidget,

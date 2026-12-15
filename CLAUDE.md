@@ -34,6 +34,7 @@ Flutter uygulaması (`http` paketi, ChangeNotifier tabanlı view model'ler). Bac
 - `widgets/geography_tree_filter_bar.dart`: ana sayfa ve mekan aramadaki ortak arama çubuğu + filtre hapları; tam ekran panel `widgets/been_here_search_panel.dart`.
 - `filters/been_here_search_filter_controller.dart`: bu ikisinin view model sözleşmesi (interface); `filters/geography_tree_filter_mixin.dart` ortak uygulaması.
 - `widgets/glowing_live_tracker_button.dart`: kabuktaki canlı takip butonu.
+- `widgets/map_app_picker_sheet.dart`: "Haritada Gör" sheet'i; yalnızca koordinatla Google / Apple / Yandex Haritalar'da konum veya yol tarifi açar (`MapLinks`).
 
 ## Tema, renk, ikon, font
 - `lib/ui/core/theme/been_here_theme.dart`: sabit paletler `BeenHereDarkColors`, `BeenHereLightColors`, `BeenHereBrandColors`; koda **`BeenHereColors.<rol>`** ile eriş (temaya göre dinamik, Material 3 rol isimlerini tercih et). `BeenHereThemeController.instance` açık/koyu modu tutar; `BeenHereTheme.lightTheme/darkTheme`.
@@ -42,7 +43,8 @@ Flutter uygulaması (`http` paketi, ChangeNotifier tabanlı view model'ler). Bac
 - Görseller: `assets/images/`.
 
 ## Veri katmanı (`lib/data/`, `lib/domain/`)
-- `data/services/been_here_api_client.dart`: HTTP istemcisi ve `BeenHereApiConfig` (`--dart-define=BEEN_HERE_API_URL`, `BEEN_HERE_AUTH_TOKEN`; Android emülatörde `10.0.2.2:3000`).
+- `data/services/been_here_api_client.dart`: HTTP istemcisi ve `BeenHereApiConfig` (`--dart-define=BEEN_HERE_API_URL`, `BEEN_HERE_AUTH_TOKEN`, `BEEN_HERE_GOOGLE_PLACES_ENABLED`; Android emülatörde `10.0.2.2:3000`).
+- **Google Places askıda:** `BeenHereApiConfig.googlePlacesEnabled` varsayılan `false`; "Google Haritalar'da Ara" kartları ve Google Arama Sonuçları grubu gizli. Mobil `raw_google_payload` okumaz. Boş mekan alanları `PlaceDataLabels` (`place_detail_info.dart`) ile "Veri yok" / "Tanımsız mekan" / "Konum tanımsız" / "Fotoğraf yok" yazar, gizlenmez.
 - Backend modül başına servisler: `places_api_service.dart`, `routes_api_service.dart`, `geography_api_service.dart`, `media_api_service.dart`.
 - Store'lar (önbellek + durum): `data/stores/places_store.dart`, `data/stores/geography_store.dart`.
 - Statik yedek veri: `data/repositories/static_home_routes_repository.dart`, `static_place_discovery_repository.dart`.

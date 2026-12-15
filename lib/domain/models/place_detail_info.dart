@@ -1,8 +1,10 @@
 /// Mekan detay bottom sheet'i (Stitch tasarımı) için backend `Place`
 /// JSON'undan (deste öğesi veya `GET /places/:id`) türetilen ek bilgiler.
 ///
-/// Tüm alanlar opsiyoneldir: veri yoksa ilgili bölüm arayüzde gizlenir.
-/// Sahte/varsayılan veri ÜRETİLMEZ.
+/// Tüm alanlar opsiyoneldir: veri yoksa arayüz "Veri yok" / "Tanımsız" yazar.
+/// Sahte/varsayılan veri ÜRETİLMEZ. Google ham verisi (`raw_google_payload`)
+/// okunmaz: Google Places içeriği saklanmadığı için yalnızca kendi alanlarımız
+/// kullanılır.
 class PlaceDetailInfo {
   const PlaceDetailInfo({
     this.googlePlaceId,
@@ -57,32 +59,15 @@ class PlaceDetailInfo {
       weekdayDescriptions.isNotEmpty || openingPeriods.isNotEmpty;
 
   factory PlaceDetailInfo.fromJson(Map<String, dynamic> json) {
-    final raw = json['raw_google_payload'] is Map
-        ? Map<String, dynamic>.from(json['raw_google_payload'] as Map)
-        : const <String, dynamic>{};
-
     String? nonEmpty(dynamic value) {
       final text = value?.toString().trim();
       return (text != null && text.isNotEmpty) ? text : null;
     }
 
-    final primaryTypeDisplay = raw['primaryTypeDisplayName'];
-    final categoryLabel =
-        nonEmpty(json['category_label']) ??
-        (primaryTypeDisplay is Map
-            ? nonEmpty(primaryTypeDisplay['text'])
-            : null);
-
-    final rating =
-        _parseDouble(json['average_rating']) ?? _parseDouble(raw['rating']);
-    final ratingCount =
-        _parseInt(raw['userRatingCount']) ??
-        _parseInt(json['user_rating_count']);
-
-    final address =
-        nonEmpty(json['formatted_address']) ??
-        nonEmpty(raw['formattedAddress']) ??
-        nonEmpty(raw['shortFormattedAddress']);
+    final categoryLabel = nonEmpty(json['category_label']);
+    final rating = _parseDouble(json['average_rating']);
+    final ratingCount = _parseInt(json['user_rating_count']);
+    final address = nonEmpty(json['formatted_address']);
 
     double? lat;
     double? lng;
@@ -94,31 +79,13 @@ class PlaceDetailInfo {
         lat = _parseDouble(coords[1]);
       }
     }
-    final rawLocation = raw['location'];
-    if ((lat == null || lng == null) && rawLocation is Map) {
-      lat = _parseDouble(rawLocation['latitude']);
-      lng = _parseDouble(rawLocation['longitude']);
-    }
     lat ??= _parseDouble(json['latitude']);
     lng ??= _parseDouble(json['longitude']);
 
-    final regularHours = raw['regularOpeningHours'];
     final openingHours = json['opening_hours'];
-    var weekdayDescriptions = openingHours is Map
+    final weekdayDescriptions = openingHours is Map
         ? _parseStringList(openingHours['weekday_descriptions'])
         : const <String>[];
-    if (weekdayDescriptions.isEmpty && regularHours is Map) {
-      weekdayDescriptions = _parseStringList(
-        regularHours['weekdayDescriptions'],
-      );
-    }
-    final periods = <PlaceOpeningPeriod>[];
-    if (regularHours is Map && regularHours['periods'] is List) {
-      for (final entry in regularHours['periods'] as List) {
-        final period = PlaceOpeningPeriod.tryParse(entry);
-        if (period != null) periods.add(period);
-      }
-    }
 
     final gallery = <PlaceGalleryPhoto>[];
     final seenUrls = <String>{};
@@ -153,9 +120,7 @@ class PlaceDetailInfo {
       address: address,
       latitude: lat,
       longitude: lng,
-      utcOffsetMinutes: _parseInt(raw['utcOffsetMinutes']),
       weekdayDescriptions: List<String>.unmodifiable(weekdayDescriptions),
-      openingPeriods: List<PlaceOpeningPeriod>.unmodifiable(periods),
       gallery: List<PlaceGalleryPhoto>.unmodifiable(gallery),
       vibes: List<String>.unmodifiable(
         _sortedVoteKeys(json['community_vibes']),
@@ -418,4 +383,34 @@ class PlaceCommunityWarning {
 
   final String label;
   final int votes;
+}
+
+/// Google Places verisi saklanmadığı için boş kalan mekan alanlarında
+/// gösterilen ortak ibareler.
+class PlaceDataLabels {
+  PlaceDataLabels._();
+
+  static const String noData = 'Veri yok';
+  static const String undefinedPlaceName = 'Tanımsız mekan';
+  static const String undefinedLocation = 'Konum tanımsız';
+  static const String noPhoto = 'Fotoğraf yok';
+
+  /// Puan yoksa (0 veya boş) "Veri yok" döner.
+  static String rating(double? value) =>
+      (value != null && value > 0) ? value.toStringAsFixed(1) : noData;
+
+  /// Ülke ve şehirden konum etiketi; ikisi de boşsa "Konum tanımsız".
+  static String location(String country, String city) {
+    final parts = [
+      country,
+      city,
+    ].where((part) => part.trim().isNotEmpty).toList(growable: false);
+    return parts.isEmpty ? undefinedLocation : parts.join(', ');
+  }
+
+  /// Ad boşsa "Tanımsız mekan" döner.
+  static String placeName(String? name) {
+    final trimmed = name?.trim() ?? '';
+    return trimmed.isEmpty ? undefinedPlaceName : trimmed;
+  }
 }

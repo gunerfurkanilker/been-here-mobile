@@ -6843,6 +6843,7 @@ class RouteBuilderViewModel extends ChangeNotifier
   /// "Daha fazla sonuç gör" ile DB'deki tüm sonuçlar alındıktan sonra
   /// "Google Haritalar'da Ara" gösterilir mi? Google araması kendiliğinden başlamaz.
   bool shouldOfferManualGoogleSearch(String query) {
+    if (!BeenHereApiConfig.googlePlacesEnabled) return false;
     if (!isSwipeDeckRemoteEnabled || !hasSelectedCityForDeck) return false;
     final trimmed = query.trim();
     if (trimmed.length < minManualGoogleSearchQueryLength) return false;
