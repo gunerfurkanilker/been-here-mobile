@@ -4,7 +4,8 @@
 /// Tüm alanlar opsiyoneldir: veri yoksa arayüz "Veri yok" / "Tanımsız" yazar.
 /// Sahte/varsayılan veri ÜRETİLMEZ. Google ham verisi (`raw_google_payload`)
 /// okunmaz: Google Places içeriği saklanmadığı için yalnızca kendi alanlarımız
-/// kullanılır.
+/// kullanılır. OSM kaynaklı mekanlarda (`source: osm`) açılış saatleri
+/// backend'in `opening_hours.periods` / `utc_offset_minutes` alanlarından gelir.
 class PlaceDetailInfo {
   const PlaceDetailInfo({
     this.googlePlaceId,
@@ -21,9 +22,13 @@ class PlaceDetailInfo {
     this.gallery = const <PlaceGalleryPhoto>[],
     this.vibes = const <String>[],
     this.warnings = const <PlaceCommunityWarning>[],
+    this.isOsmSource = false,
   });
 
   static const PlaceDetailInfo empty = PlaceDetailInfo();
+
+  /// Mekan verisi OpenStreetMap'ten mi? ("© OpenStreetMap katkıcıları" atfı için)
+  final bool isOsmSource;
 
   final String? googlePlaceId;
   final String district;
@@ -38,7 +43,7 @@ class PlaceDetailInfo {
   final double? latitude;
   final double? longitude;
 
-  /// Google `utcOffsetMinutes`. Bilinmiyorsa "Şu An Açık" rozeti gösterilmez,
+  /// Mekanın UTC ofseti (`opening_hours.utc_offset_minutes`). Bilinmiyorsa "Şu An Açık" rozeti gösterilmez,
   /// çünkü kullanıcının saat dilimi mekanınkiyle aynı olmayabilir.
   final int? utcOffsetMinutes;
 
@@ -86,6 +91,16 @@ class PlaceDetailInfo {
     final weekdayDescriptions = openingHours is Map
         ? _parseStringList(openingHours['weekday_descriptions'])
         : const <String>[];
+    final rawPeriods = openingHours is Map ? openingHours['periods'] : null;
+    final openingPeriods = rawPeriods is List
+        ? rawPeriods
+              .map(PlaceOpeningPeriod.tryParse)
+              .whereType<PlaceOpeningPeriod>()
+              .toList(growable: false)
+        : const <PlaceOpeningPeriod>[];
+    final utcOffsetMinutes = openingHours is Map
+        ? _parseInt(openingHours['utc_offset_minutes'])
+        : null;
 
     final gallery = <PlaceGalleryPhoto>[];
     final seenUrls = <String>{};
@@ -103,6 +118,10 @@ class PlaceDetailInfo {
                 (nonEmpty(entry['author_username']) != null
                     ? '@${nonEmpty(entry['author_username'])}'
                     : null),
+            provider: nonEmpty(entry['provider']),
+            license: nonEmpty(entry['license']),
+            licenseUrl: nonEmpty(entry['license_url']),
+            sourceUrl: nonEmpty(entry['source_url']),
           ),
         );
       }
@@ -120,7 +139,9 @@ class PlaceDetailInfo {
       address: address,
       latitude: lat,
       longitude: lng,
+      utcOffsetMinutes: utcOffsetMinutes,
       weekdayDescriptions: List<String>.unmodifiable(weekdayDescriptions),
+      openingPeriods: List<PlaceOpeningPeriod>.unmodifiable(openingPeriods),
       gallery: List<PlaceGalleryPhoto>.unmodifiable(gallery),
       vibes: List<String>.unmodifiable(
         _sortedVoteKeys(json['community_vibes']),
@@ -129,6 +150,7 @@ class PlaceDetailInfo {
         _sortedVotes(json['community_warnings'])
             .map((e) => PlaceCommunityWarning(label: e.key, votes: e.value)),
       ),
+      isOsmSource: nonEmpty(json['source'])?.toLowerCase() == 'osm',
     );
   }
 
@@ -307,7 +329,8 @@ class PlaceDetailInfo {
   }
 }
 
-/// Google `regularOpeningHours.periods` öğesi.
+/// Açılış periyodu (Google `regularOpeningHours.periods` biçimi; OSM
+/// mekanlarında backend aynı biçimde üretir).
 class PlaceOpeningPeriod {
   const PlaceOpeningPeriod({
     required this.openDay,
@@ -372,10 +395,41 @@ class PlaceOpeningPeriod {
 }
 
 class PlaceGalleryPhoto {
-  const PlaceGalleryPhoto({required this.url, this.author});
+  const PlaceGalleryPhoto({
+    required this.url,
+    this.author,
+    this.provider,
+    this.license,
+    this.licenseUrl,
+    this.sourceUrl,
+  });
+
+  static const String commonsProvider = 'wikimedia_commons';
 
   final String url;
   final String? author;
+
+  /// `wikimedia_commons` ise fotoğraf Commons'tandır ve atıf zorunludur.
+  final String? provider;
+  final String? license;
+  final String? licenseUrl;
+
+  /// Fotoğrafın kaynak sayfası (Commons dosya sayfası).
+  final String? sourceUrl;
+
+  bool get isCommons => provider == commonsProvider;
+
+  /// Fotoğraf üzerinde gösterilecek atıf: gezgin fotoğrafında yazar,
+  /// Commons fotoğrafında "Yazar · Lisans · Wikimedia Commons".
+  String? get creditLabel {
+    if (!isCommons) return author;
+    final parts = [
+      author,
+      license,
+      'Wikimedia Commons',
+    ].whereType<String>().where((p) => p.trim().isNotEmpty);
+    return parts.join(' · ');
+  }
 }
 
 class PlaceCommunityWarning {

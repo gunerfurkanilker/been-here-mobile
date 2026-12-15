@@ -7,6 +7,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../../domain/models/place_discovery_models.dart';
 import '../../../core/theme/been_here_theme.dart';
 import '../../../core/widgets/geography_tree_filter_bar.dart';
+import '../../../core/widgets/osm_attribution_note.dart';
 import '../../home/view_models/home_feed_view_model.dart';
 import '../../home/views/route_detail_screen.dart';
 import '../view_models/place_search_view_model.dart';
@@ -518,8 +519,15 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
         parent: AlwaysScrollableScrollPhysics(),
       ),
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 105),
-      itemCount: places.length + footerCount,
+      // Son öğe: OSM verisi için "© OpenStreetMap katkıcıları" atfı.
+      itemCount: places.length + footerCount + (places.isNotEmpty ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index == places.length + footerCount) {
+          return const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: OsmAttributionNote(textAlign: TextAlign.center),
+          );
+        }
         if (vm.isLoadingMore && index == places.length + (showEndFallbackCard ? 1 : 0)) {
           return const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),

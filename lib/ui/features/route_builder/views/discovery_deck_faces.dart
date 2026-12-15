@@ -1855,6 +1855,13 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
   /// Tasarımdaki büyük kapak alanı: kaydırılabilir fotoğraf galerisi,
   /// sağ üstte çevirme butonu, altta kategori/puan, nokta göstergesi,
   /// mekan adı ve konum satırı.
+  /// Görünen kapak fotoğrafı Commons'tansa atıf bilgisi (yazar · lisans).
+  PlaceGalleryPhoto? _currentPhotoCredit(List<PlaceGalleryPhoto> photos) {
+    if (photos.isEmpty) return null;
+    final photo = photos[_photoIndex.clamp(0, photos.length - 1)];
+    return photo.isCommons && photo.creditLabel != null ? photo : null;
+  }
+
   Widget _buildHeader(PlaceDetailInfo detail, List<PlaceGalleryPhoto> photos) {
     final place = widget.place;
     final bg = BeenHereColors.background;
@@ -1888,6 +1895,33 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
             )
           else
             _placePhoto(photos.isNotEmpty ? photos.first.url : null),
+          if (_currentPhotoCredit(photos) case final credit?)
+            Positioned(
+              top: 18,
+              left: 20,
+              right: 64,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: GestureDetector(
+                  onTap: credit.sourceUrl == null
+                      ? null
+                      : () => openAttributionLink(credit.sourceUrl!),
+                  child: _headerChip(
+                    key: const ValueKey<String>('place-detail-photo-credit'),
+                    child: Text(
+                      credit.creditLabel!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: BeenHereColors.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (photos.isEmpty)
             Positioned(
               top: 18,
@@ -2723,6 +2757,10 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
                             _buildAddressAndHours(detail, nowUtc),
                             gap,
                             _buildTravelerNotes(),
+                            if (detail.isOsmSource) ...[
+                              const SizedBox(height: 12),
+                              const OsmAttributionNote(),
+                            ],
                           ],
                         ),
                       ),
