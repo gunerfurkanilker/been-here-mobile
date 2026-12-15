@@ -2763,8 +2763,9 @@ void main() {
           find.byKey(const ValueKey<String>('swipe-deck-manual-search-button')),
         );
         await tester.pumpAndSettle();
+        // Arama, kartın arka yüzünde açılır (Discovery Deck v8)
         expect(
-          find.byKey(const ValueKey<String>('swipe-deck-manual-search-sheet')),
+          find.byKey(const ValueKey<String>('swipe-deck-manual-search-face')),
           findsOneWidget,
         );
         await tester.enterText(
@@ -2781,14 +2782,29 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(viewModel.selectedDeckPlaces.length, 3);
-        Navigator.of(
-          tester.element(
-            find.byKey(
-              const ValueKey<String>('swipe-deck-manual-search-sheet'),
-            ),
+        // Eklendi butonuna tekrar dokunmak mekanı rotadan çıkarır
+        await tester.tap(
+          find.byKey(
+            const ValueKey<String>('manual-search-add-tr-izmir-efes'),
           ),
-        ).pop();
+        );
         await tester.pumpAndSettle();
+        expect(viewModel.selectedDeckPlaces.length, 2);
+        await tester.tap(
+          find.byKey(
+            const ValueKey<String>('manual-search-add-tr-izmir-efes'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(viewModel.selectedDeckPlaces.length, 3);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('deck-back-list-flip-to-front')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('swipe-deck-manual-search-face')),
+          findsNothing,
+        );
 
         // 11. Sol Üst 5 sekmeli "Rota Ayarları" çekmecesini aç ve Kaynak sekmesine geç
         await tester.tap(
@@ -5828,15 +5844,12 @@ void main() {
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
             expect(find.text('Galata Kulesi'), findsOneWidget);
-            expect(find.text('Türkiye, İstanbul • Ortalama 1 sa 30 dk'), findsOneWidget);
 
-            Navigator.of(
-              tester.element(
-                find.byKey(
-                  const ValueKey<String>('swipe-deck-manual-search-sheet'),
-                ),
+            await tester.tap(
+              find.byKey(
+                const ValueKey<String>('deck-back-list-flip-to-front'),
               ),
-            ).pop();
+            );
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
 

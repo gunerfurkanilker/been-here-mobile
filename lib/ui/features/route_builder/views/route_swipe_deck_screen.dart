@@ -9,6 +9,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/theme/been_here_theme.dart';
 import '../view_models/route_builder_view_model.dart';
+import 'discovery_deck_back_lists.dart';
 import 'discovery_deck_faces.dart';
 import 'route_day_planning_view.dart';
 import 'route_parameters_selectors.dart';
@@ -675,6 +676,9 @@ class _RouteSwipeDeckStageView extends StatefulWidget {
       _RouteSwipeDeckStageViewState();
 }
 
+/// Kart arka yüzünde hangi görünümün açık olduğu.
+enum _DeckBackMode { detail, search, flagged, batch }
+
 class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     with TickerProviderStateMixin {
   /// Hızlı fırlatma (flick) ile kart çevirmenin tetikleneceği hız eşiği (px/sn).
@@ -723,8 +727,10 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   bool _decisionIsAdd = true;
   String? _decisionPlaceId;
 
+  /// Kart arka yüzünde gösterilen görünüm.
+  _DeckBackMode _backMode = _DeckBackMode.detail;
+
   /// Üstteki mini kartlarla açılan "Seçilenler / Seçilmeyenler" katmanı.
-  bool _isBatchOverlayOpen = false;
   bool _isCategoryOverlayOpen = false;
   bool _batchShowsSelected = true;
 
@@ -808,6 +814,9 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     final String? nextId = widget.viewModel.currentDeckPlace?.id;
     if (nextId != _lastRenderedPlaceId) {
       _lastRenderedPlaceId = nextId;
+      // Arka yüzde arama / flaglenen mekanlar açıkken (ör. listeden rotaya
+      // ekleme desteyi kaydırınca) kart yerinde kalır.
+      if (_backMode != _DeckBackMode.detail && _isShowingBack) return;
       // Örtü açıkken mekan başka yoldan değiştiyse (ör. Geri Al) örtü iptal.
       _decisionPlaceId = null;
       _decisionController.value = 0.0;
@@ -1005,440 +1014,26 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     );
   }
 
-  void _showManualPlaceSearchSheet(BuildContext context) {
-    HapticFeedback.selectionClick();
-    String searchQuery = '';
-    if (widget.viewModel.isSwipeDeckRemoteEnabled) {
-      unawaited(widget.viewModel.searchDeckPlacesRemote(''));
+  /// Ön yüzün sağ üstündeki büyüteç / bayrak butonları: kartı çevirir ve
+  /// arka yüzde mekan detayı yerine "Manuel Mekan Arama" ya da "Flaglenen
+  /// Mekanlar" görünümünü açar (Stitch Discovery Deck v8). v9: üstteki mini
+  /// kartlar da "Seçimleriniz"i ([_DeckBackMode.batch]) arka yüzde açar.
+  void _openBackList(_DeckBackMode mode) {
+    final vm = widget.viewModel;
+    if (mode == _DeckBackMode.search && vm.isSwipeDeckRemoteEnabled) {
+      unawaited(vm.searchDeckPlacesRemote(''));
     }
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: BeenHereColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return ListenableBuilder(
-              listenable: widget.viewModel,
-              builder: (_, _) {
-                final vm = widget.viewModel;
-                final results = vm.searchCatalogPlaces(searchQuery);
-                final selectedIds =
-                    vm.selectedDeckPlaces.map((p) => p.id).toSet();
-
-                return SafeArea(
-                  key: const ValueKey<String>('swipe-deck-manual-search-sheet'),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(ctx).height * 0.80,
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        18,
-                        16,
-                        18,
-                        MediaQuery.viewInsetsOf(ctx).bottom + 16,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Elle Mekan Arama',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: BeenHereColors.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                onPressed: () =>
-                                    Navigator.of(sheetContext).pop(),
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  color: BeenHereColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            key: const ValueKey<String>(
-                              'manual-place-search-input',
-                            ),
-                            onChanged: (val) {
-                              setModalState(() => searchQuery = val);
-                              if (vm.isSwipeDeckRemoteEnabled) {
-                                unawaited(vm.searchDeckPlacesRemote(val));
-                              }
-                            },
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: BeenHereColors.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: 'Mekan, şehir veya ülke ara...',
-                              hintStyle: TextStyle(
-                                fontSize: 13,
-                                color: BeenHereColors.textSecondary,
-                              ),
-                              prefixIcon: Icon(
-                                Icons.search_rounded,
-                                color: BeenHereColors.textSecondary,
-                              ),
-                              filled: true,
-                              fillColor: BeenHereColors.background,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                borderSide: BorderSide(
-                                  color: BeenHereColors.borderSubtle,
-                                ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                borderSide: BorderSide(
-                                  color: BeenHereColors.borderSubtle,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Flexible(
-                            child: _buildManualSearchBody(
-                              vm: vm,
-                              searchQuery: searchQuery,
-                              results: results,
-                              selectedIds: selectedIds,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
-  /// Elle Mekan Arama çekmecesinin gövdesi: DB sonuçları, DB'de sonuç yoksa
-  /// "arama motorlarında aramak ister misiniz?" sorusu ve onaylı Google araması.
-  Widget _buildManualSearchBody({
-    required RouteBuilderViewModel vm,
-    required String searchQuery,
-    required List<SwipeDeckPlaceItem> results,
-    required Set<String> selectedIds,
-  }) {
-    final remote = vm.isSwipeDeckRemoteEnabled;
-    if (remote && vm.isSearchingRemoteDeckPlaces && results.isEmpty) {
-      return const Padding(
-        key: ValueKey<String>('manual-search-loading-indicator'),
-        padding: EdgeInsets.symmetric(vertical: 28),
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2.6)),
-      );
+    if (mode == _DeckBackMode.flagged) {
+      unawaited(vm.loadFlaggedDeckPlaces());
     }
-    if (remote &&
-        vm.remoteManualSearchErrorMessage != null &&
-        results.isEmpty) {
-      return _buildManualSearchMessage(
-        message: vm.remoteManualSearchErrorMessage!,
-        actionLabel: 'Tekrar Dene',
-        onAction: () => unawaited(vm.searchDeckPlacesRemote(searchQuery)),
-      );
-    }
-    if (results.isNotEmpty) {
-      return _buildManualSearchResultsList(
-        vm: vm,
-        places: results,
-        selectedIds: selectedIds,
-      );
-    }
-
-    final trimmedQuery = searchQuery.trim();
-    final googleStatus = vm.manualGoogleSearchStatus;
-    final isGoogleStateForQuery = vm.manualGoogleSearchQuery == trimmedQuery;
-
-    if (remote && isGoogleStateForQuery) {
-      switch (googleStatus) {
-        case ManualGoogleSearchStatus.searching:
-          return Padding(
-            key: const ValueKey<String>('manual-google-search-loading'),
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: CircularProgressIndicator(strokeWidth: 2.6),
-                ),
-                const SizedBox(height: 14),
-                _buildSearchedLocationsLine(vm),
-              ],
-            ),
-          );
-        case ManualGoogleSearchStatus.error:
-          return _buildManualSearchMessage(
-            message: vm.manualGoogleSearchErrorMessage ??
-                'Arama motorunda arama yapılırken bir hata oluştu.',
-            actionLabel: 'Tekrar Dene',
-            onAction: () =>
-                unawaited(vm.searchDeckPlacesOnGoogle(trimmedQuery)),
-          );
-        case ManualGoogleSearchStatus.done:
-          final googleResults = vm.manualGoogleSearchResults;
-          if (googleResults.isEmpty) {
-            return Column(
-              key: const ValueKey<String>('manual-google-search-empty'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildManualSearchMessage(
-                  message: 'Seçili konumlarda bu mekanı bulamadık.',
-                ),
-                _buildSearchedLocationsLine(vm),
-              ],
-            );
-          }
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _buildSearchedLocationsLine(
-                  vm,
-                  textAlign: TextAlign.start,
-                ),
-              ),
-              Flexible(
-                child: _buildManualSearchResultsList(
-                  vm: vm,
-                  places: googleResults,
-                  selectedIds: selectedIds,
-                ),
-              ),
-            ],
-          );
-        case ManualGoogleSearchStatus.idle:
-          break;
+    if (_isShowingBack) {
+      if (_backMode != mode) {
+        HapticFeedback.selectionClick();
+        setState(() => _backMode = mode);
       }
+      return;
     }
-
-    if (vm.shouldOfferManualGoogleSearch(searchQuery)) {
-      return Container(
-        key: const ValueKey<String>('manual-google-search-prompt'),
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: BeenHereColors.background,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: BeenHereColors.borderSubtle),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PhosphorIcon(
-              PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.duotone),
-              size: 28,
-              color: BeenHereColors.textSecondary,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Arattığınız mekanı bulamadık, bu mekanı arama motorlarında aramak ister misiniz?',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                height: 1.35,
-                color: BeenHereColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton(
-              key: const ValueKey<String>('manual-google-search-button'),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                unawaited(vm.searchDeckPlacesOnGoogle(trimmedQuery));
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: BeenHereColors.primaryCompass,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 28,
-                  vertical: 10,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Ara',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return _buildManualSearchMessage(message: 'Eşleşen mekan bulunamadı.');
-  }
-
-  /// "Aranan konumlar: Almanya, Paris" satırı.
-  Widget _buildSearchedLocationsLine(
-    RouteBuilderViewModel vm, {
-    TextAlign textAlign = TextAlign.center,
-  }) {
-    final label = vm.manualGoogleSearchLocationsLabel;
-    if (label.isEmpty) return const SizedBox.shrink();
-    return Text.rich(
-      key: const ValueKey<String>('manual-google-search-locations'),
-      TextSpan(
-        children: [
-          TextSpan(
-            text: 'Aranan konumlar: ',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              color: BeenHereColors.textPrimary,
-            ),
-          ),
-          TextSpan(text: label),
-        ],
-      ),
-      textAlign: textAlign,
-      style: TextStyle(fontSize: 12.5, color: BeenHereColors.textSecondary),
-    );
-  }
-
-  Widget _buildManualSearchMessage({
-    required String message,
-    String? actionLabel,
-    VoidCallback? onAction,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: BeenHereColors.textSecondary,
-            ),
-          ),
-          if (actionLabel != null && onAction != null) ...[
-            const SizedBox(height: 10),
-            FilledButton.tonal(onPressed: onAction, child: Text(actionLabel)),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildManualSearchResultsList({
-    required RouteBuilderViewModel vm,
-    required List<SwipeDeckPlaceItem> places,
-    required Set<String> selectedIds,
-  }) {
-    return ListView.separated(
-      shrinkWrap: true,
-      itemCount: places.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (_, idx) {
-        final place = places[idx];
-        final isAdded = selectedIds.contains(place.id);
-
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: BeenHereColors.background,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isAdded
-                  ? BeenHereColors.verifiedEmerald
-                  : BeenHereColors.borderSubtle,
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      place.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: BeenHereColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${place.formattedLocation} • Ortalama ${RouteBuilderViewModel.formatDurationTr(place.estimatedDurationMinutes)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: BeenHereColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                key: ValueKey<String>('manual-search-add-${place.id}'),
-                onPressed: isAdded
-                    ? null
-                    : () {
-                        HapticFeedback.selectionClick();
-                        vm.addPlaceToSelectedManually(place);
-                      },
-                style: FilledButton.styleFrom(
-                  backgroundColor: isAdded
-                      ? BeenHereColors.verifiedEmerald.withValues(alpha: 0.16)
-                      : BeenHereColors.primaryCompass,
-                  foregroundColor: isAdded
-                      ? BeenHereColors.verifiedEmerald
-                      : Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                ),
-                child: Text(
-                  isAdded ? 'Seçildi ✓' : '+ Ekle',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+    _flipBy(1, mode: mode);
   }
 
   // ---------------------------------------------------------------------------
@@ -1460,14 +1055,23 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     return _flipFromAngle + (_flipToAngle - _flipFromAngle) * t;
   }
 
-  void _flipBy(int direction) {
-    if (_flipController.isAnimating ||
+  /// Kart (animasyon bitince) arka yüzünü mü gösteriyor?
+  bool get _isShowingBack => math.cos(_flipToAngle) < 0;
+
+  void _flipBy(int direction, {_DeckBackMode mode = _DeckBackMode.detail}) {
+    if (_flipController.isAnimating) return;
+    final bool toBack = !_isShowingBack;
+    // Mekan detayı için mevcut mekan gerekir; arama ve flaglenen mekanlar
+    // görünümleri deste boşken de açılabilir.
+    if (toBack &&
+        mode == _DeckBackMode.detail &&
         widget.viewModel.currentDeckPlace == null) {
       return;
     }
+    if (!toBack) FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
     setState(() {
-      _isBatchOverlayOpen = false;
+      if (toBack) _backMode = mode;
       _isCategoryOverlayOpen = false;
       _flipFromAngle = _flipToAngle;
       _flipToAngle = _flipToAngle + (direction >= 0 ? math.pi : -math.pi);
@@ -1476,6 +1080,7 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
   }
 
   void _resetFlip() {
+    _backMode = _DeckBackMode.detail;
     _flipController.stop();
     _flipFromAngle = 0.0;
     _flipToAngle = 0.0;
@@ -1552,23 +1157,48 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
     }
   }
 
+  /// Seçimleriniz (mini kart seçkisi) kartın arka yüzünde mi açık?
+  bool get _isBatchOpen =>
+      _isShowingBack && _backMode == _DeckBackMode.batch;
+
+  /// v9: üstteki mini kartlar kartı çevirip arka yüzde "Seçimleriniz"i açar;
+  /// tekrar dokunmak (ya da çevirme butonu) ön yüze döndürür.
   void _setBatchOverlayOpen(bool open) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _isBatchOverlayOpen = open;
-      if (open) {
-        _batchShowsSelected = true;
-        _isCategoryOverlayOpen = false;
-      }
-    });
+    if (open) {
+      _batchShowsSelected = true;
+      _openBackList(_DeckBackMode.batch);
+    } else if (_isShowingBack) {
+      _flipBy(-1);
+    }
   }
 
-  /// Tasarım: kategori katmanı açılınca mini kart seçki katmanı kapanır.
   void _setCategoryOverlayOpen(bool open) {
-    setState(() {
-      _isCategoryOverlayOpen = open;
-      if (open) _isBatchOverlayOpen = false;
-    });
+    setState(() => _isCategoryOverlayOpen = open);
+  }
+
+  /// Arka yüzde arama / kaydedilenler / seçimler açıkken üst barda mini kart
+  /// yığını yerine gösterilen başlık (v9).
+  ({String title, PhosphorIconData icon})? get _topModeHeader {
+    if (!_isShowingBack) return null;
+    switch (_backMode) {
+      case _DeckBackMode.search:
+        return (
+          title: 'Arama',
+          icon: PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.bold),
+        );
+      case _DeckBackMode.flagged:
+        return (
+          title: 'Kaydedilenler',
+          icon: PhosphorIcons.flag(PhosphorIconsStyle.fill),
+        );
+      case _DeckBackMode.batch:
+        return (
+          title: 'Seçimleriniz',
+          icon: PhosphorIcons.stack(PhosphorIconsStyle.bold),
+        );
+      case _DeckBackMode.detail:
+        return null;
+    }
   }
 
   Widget _buildEmptyStateBody(BuildContext context) {
@@ -1612,7 +1242,8 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
       place: currentPlace,
       emptyState: _buildEmptyStateBody(context),
       onOpenFilters: () => _showRouteSettingsSheet(context),
-      onOpenSearch: () => _showManualPlaceSearchSheet(context),
+      onOpenSearch: () => _openBackList(_DeckBackMode.search),
+      onOpenFlagged: () => _openBackList(_DeckBackMode.flagged),
       isCategoryOverlayOpen: _isCategoryOverlayOpen,
       onToggleCategories: () =>
           _setCategoryOverlayOpen(!_isCategoryOverlayOpen),
@@ -1640,7 +1271,37 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
         final double angle = _currentFlipAngle;
         final bool showBack = math.cos(angle) < 0;
         final Widget face;
-        if (showBack && currentPlace != null) {
+        if (showBack && _backMode != _DeckBackMode.detail) {
+          face = Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.rotationY(math.pi),
+            child: switch (_backMode) {
+              _DeckBackMode.search => DiscoveryDeckSearchFace(
+                key: const ValueKey<String>('swipe-card-back-search'),
+                viewModel: vm,
+                onFlipToFront: () => _flipBy(-1),
+              ),
+              _DeckBackMode.flagged => DiscoveryDeckFlaggedFace(
+                key: const ValueKey<String>('swipe-card-back-flagged'),
+                viewModel: vm,
+                onFlipToFront: () => _flipBy(-1),
+              ),
+              _ => ListenableBuilder(
+                key: const ValueKey<String>('swipe-card-back-batch'),
+                listenable: vm,
+                builder: (context, _) => DiscoveryDeckBatchOverlay(
+                  viewModel: vm,
+                  showSelected: _batchShowsSelected,
+                  onTabChanged: (bool selected) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _batchShowsSelected = selected);
+                  },
+                  onClose: () => _setBatchOverlayOpen(false),
+                ),
+              ),
+            },
+          );
+        } else if (showBack && currentPlace != null) {
           face = Transform(
             alignment: Alignment.center,
             transform: Matrix4.rotationY(math.pi),
@@ -1730,8 +1391,13 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
           children: [
             DiscoveryDeckTopBar(
               selectedPlaces: vm.selectedDeckPlaces,
-              isBatchOpen: _isBatchOverlayOpen,
-              onToggleBatch: () => _setBatchOverlayOpen(!_isBatchOverlayOpen),
+              isBatchOpen: _isBatchOpen,
+              onToggleBatch: () => _setBatchOverlayOpen(!_isBatchOpen),
+              modeTitle: _topModeHeader?.title,
+              modeIcon: _topModeHeader?.icon,
+              showNextStep: !_isShowingBack ||
+                  (_backMode != _DeckBackMode.search &&
+                      _backMode != _DeckBackMode.flagged),
               onNextStep: () {
                 HapticFeedback.mediumImpact();
                 vm.openDayPlanningStage();
@@ -1755,23 +1421,6 @@ class _RouteSwipeDeckStageViewState extends State<_RouteSwipeDeckStageView>
                           vm.setDeckPlaceCategories(selection);
                         },
                         onClose: () => _setCategoryOverlayOpen(false),
-                      ),
-                    ),
-
-                  // Mini kart seçki katmanı (üstteki mini kartlarla açılır)
-                  if (_isBatchOverlayOpen)
-                    Positioned.fill(
-                      child: ListenableBuilder(
-                        listenable: vm,
-                        builder: (context, _) => DiscoveryDeckBatchOverlay(
-                          viewModel: vm,
-                          showSelected: _batchShowsSelected,
-                          onTabChanged: (bool selected) {
-                            HapticFeedback.selectionClick();
-                            setState(() => _batchShowsSelected = selected);
-                          },
-                          onClose: () => _setBatchOverlayOpen(false),
-                        ),
                       ),
                     ),
 

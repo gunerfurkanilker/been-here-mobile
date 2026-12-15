@@ -156,12 +156,14 @@ void main() {
           expect(searchReq.queryParameters['countries'], 'FR');
 
           // Soru gösterilir, Google araması kendiliğinden başlamaz.
+          expect(find.text('Sonuç bulunamadı'), findsOneWidget);
           expect(
             find.text(
-              'Arattığınız mekanı bulamadık, bu mekanı arama motorlarında aramak ister misiniz?',
+              'Keşif listesi ve veritabanında eşleşme yok. Google Haritalar üzerinden arayabilirsin.',
             ),
             findsOneWidget,
           );
+          expect(find.text("Google Haritalar'da Ara"), findsOneWidget);
           expect(googleBodies, isEmpty);
 
           await tester.tap(
@@ -202,6 +204,12 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           expect(find.text('Louvre Müzesi'), findsOneWidget);
+          // v9: Google sonuçları kendi grubunda listelenir.
+          expect(
+            find.byKey(const ValueKey<String>('search-group-google')),
+            findsOneWidget,
+          );
+          expect(find.text('Google Arama Sonuçları'), findsOneWidget);
 
           await tester.tap(
             find.byKey(const ValueKey<String>('manual-search-add-g-louvre')),
@@ -235,7 +243,7 @@ void main() {
             find.byKey(const ValueKey<String>('manual-google-search-prompt')),
             findsNothing,
           );
-          expect(find.text('Eşleşen mekan bulunamadı.'), findsOneWidget);
+          expect(find.text('Sonuç bulunamadı'), findsOneWidget);
 
           await tester.pumpWidget(const SizedBox.shrink());
           vm.dispose();

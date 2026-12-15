@@ -5811,6 +5811,22 @@ class RouteBuilderViewModel extends ChangeNotifier
   List<String> _manualGoogleSearchedCountryLabels = const <String>[];
   int _manualGoogleSearchGeneration = 0;
 
+  // --- Keşif Destesi: Keşif Listelerin (kart arka yüzü, bayrak butonu) ---
+  List<DeckFlaggedPlace> _flaggedDeckPlaces = const <DeckFlaggedPlace>[];
+
+  /// Kullanıcının listelerine kaydettiği, destede seçili ülkelerdeki mekanlar
+  /// (en son kaydedilen önce).
+  List<DeckFlaggedPlace> get flaggedDeckPlaces => _flaggedDeckPlaces;
+  List<DeckSavedList> _flaggedDeckLists = const <DeckSavedList>[];
+
+  /// Kullanıcının tüm kişisel listeleri (liste hapları).
+  List<DeckSavedList> get flaggedDeckLists => _flaggedDeckLists;
+  bool _isLoadingFlaggedDeckPlaces = false;
+  bool get isLoadingFlaggedDeckPlaces => _isLoadingFlaggedDeckPlaces;
+  String? _flaggedDeckPlacesErrorMessage;
+  String? get flaggedDeckPlacesErrorMessage => _flaggedDeckPlacesErrorMessage;
+  int _flaggedDeckPlacesGeneration = 0;
+
   /// Mekan kaydırma destesi için yerel ve global gezgin kataloğu
   static const List<DeckTravelerItem> deckTravelersCatalog = <DeckTravelerItem>[
     DeckTravelerItem(
@@ -6783,6 +6799,43 @@ class RouteBuilderViewModel extends ChangeNotifier
     }
   }
 
+  /// Keşif Listelerin görünümü canlı servise bağlı mı?
+  bool get isFlaggedDeckRemoteEnabled => isSwipeDeckRemoteEnabled;
+
+  /// Kart arka yüzündeki "Keşif Listelerin" görünümü için destede seçili
+  /// ülkelerdeki kaydedilmiş mekanları ve kullanıcının listelerini yükler.
+  Future<void> loadFlaggedDeckPlaces() async {
+    if (!isFlaggedDeckRemoteEnabled) return;
+    final generation = ++_flaggedDeckPlacesGeneration;
+    _isLoadingFlaggedDeckPlaces = true;
+    _flaggedDeckPlacesErrorMessage = null;
+    if (!_isDisposed) notifyListeners();
+    try {
+      final result = await _routesApiService!.fetchFlaggedDeckPlaces(
+        countries: effectiveSelectedCountryCodes,
+        lang: _geographyStore?.lang ?? 'tr',
+      );
+      if (_isDisposed || generation != _flaggedDeckPlacesGeneration) return;
+      _flaggedDeckPlaces = List<DeckFlaggedPlace>.unmodifiable(result.places);
+      _flaggedDeckLists = List<DeckSavedList>.unmodifiable(result.lists);
+      _isLoadingFlaggedDeckPlaces = false;
+      notifyListeners();
+    } on BeenHereApiException catch (error) {
+      if (_isDisposed || generation != _flaggedDeckPlacesGeneration) return;
+      _isLoadingFlaggedDeckPlaces = false;
+      _flaggedDeckPlacesErrorMessage = error.statusCode == 401
+          ? 'Kaydettiğin mekanları görmek için giriş yapmalısın.'
+          : error.message;
+      notifyListeners();
+    } catch (_) {
+      if (_isDisposed || generation != _flaggedDeckPlacesGeneration) return;
+      _isLoadingFlaggedDeckPlaces = false;
+      _flaggedDeckPlacesErrorMessage =
+          'Kaydedilen mekanlar yüklenirken bir hata oluştu.';
+      notifyListeners();
+    }
+  }
+
   void _resetManualGoogleSearch() {
     ++_manualGoogleSearchGeneration;
     _manualGoogleSearchStatus = ManualGoogleSearchStatus.idle;
@@ -7284,12 +7337,48 @@ class RouteBuilderViewModel extends ChangeNotifier
     notifyListeners();
   }
 
+  /// Arama / flaglenen mekan satırındaki rotaya ekle butonu: seçili değilse
+  /// ekler, seçiliyse rotadan çıkarır.
+  void toggleManualPlaceSelection(SwipeDeckPlaceItem place) {
+    if (_selectedDeckPlaces.any((p) => p.id == place.id)) {
+      removeSelectedDeckPlace(place);
+    } else {
+      addPlaceToSelectedManually(place);
+    }
+  }
+
   /// Sağ orta "Seçili Mekanlar" çekmecesinden bir mekanı listeden çıkarır
   void removeSelectedDeckPlace(SwipeDeckPlaceItem place) {
     _selectedDeckPlaces.removeWhere((p) => p.id == place.id);
     _swipeHistory.removeWhere((h) => h.place.id == place.id);
     _syncDayPlanWithSelectedPlaces();
     notifyListeners();
+  }
+
+  /// Arama görünümündeki "Keşif Listesi" grubu: destede yüklü mekanlardan
+  /// (kalan, seçilen ve pas geçilenler dahil; aramadan eklenenler hariç) ad,
+  /// şehir, semt veya türü metinle eşleşenler.
+  List<SwipeDeckPlaceItem> searchLoadedDeckPlaces(String query) {
+    final normalized = _normalizeTr(query);
+    final seen = <String>{};
+    final result = <SwipeDeckPlaceItem>[];
+    for (final place in isSwipeDeckRemoteEnabled
+        ? _remoteSwipeDeckPlaces
+        : mockSwipeDeckPlacesCatalog) {
+      if (!seen.add(place.id)) continue;
+      if (normalized.isNotEmpty &&
+          !<String>[
+            place.name,
+            place.cityName,
+            place.detail.district,
+            place.detail.categoryLabel ?? '',
+            for (final c in place.deckCategories) c.label,
+          ].any((field) => _normalizeTr(field).contains(normalized))) {
+        continue;
+      }
+      result.add(place);
+    }
+    return result;
   }
 
   /// Elle mekan arama sonuçlarını döndürür (canlı DB bağlıysa yalnızca canlı arama sonuçları)
