@@ -44,20 +44,28 @@ Map<String, dynamic> _place(String id, String name, String city) =>
 
 void main() {
   group('Elle Mekan Arama — DB yoksa onaylı Google araması', () {
-    test('Google araması şehir seçiminden bağımsız olarak seçili ülkelerde yapılır', () {
+    test('Google araması seçili şehirlerle sınırlıdır', () {
       final vm = RouteBuilderViewModel();
       final turkey = _country('TR');
       final france = _country('FR');
-      vm.toggleSelectAllCitiesOfCountry(turkey);
-      vm.toggleCitySelection(france.cities.first);
+      final istanbul = turkey.cities.first;
+      final paris = france.cities.first;
+      vm.toggleCitySelection(istanbul);
+      vm.toggleCitySelection(paris);
 
       expect(
         vm.manualGoogleSearchCountries.map((c) => c.countryCode).toList(),
         <String>['FR', 'TR'],
       );
       expect(
+        vm.manualGoogleSearchCities
+            .map((c) => '${c.countryCode}:${c.name}')
+            .toList(),
+        <String>['TR:${istanbul.name}', 'FR:${paris.name}'],
+      );
+      expect(
         vm.manualGoogleSearchLocationsLabel,
-        '${france.name}, ${turkey.name}',
+        '${istanbul.name}, ${paris.name}',
       );
       vm.dispose();
     });
@@ -152,7 +160,7 @@ void main() {
           // Metinli DB araması seçili ülkelerin genelinde yapılır.
           final searchReq = deckRequests.last;
           expect(searchReq.queryParameters['q'], 'Louvre');
-          expect(searchReq.queryParameters.containsKey('cities'), isFalse);
+          expect(searchReq.queryParameters['cities'], paris.name);
           expect(searchReq.queryParameters['countries'], 'FR');
 
           // Soru gösterilir, Google araması kendiliğinden başlamaz.
@@ -172,6 +180,9 @@ void main() {
           await tester.pump();
           expect(googleBodies.single['q'], 'Louvre');
           expect(googleBodies.single['country_codes'], <dynamic>['FR']);
+          expect(googleBodies.single['cities'], <dynamic>[
+            <String, dynamic>{'country_code': 'FR', 'name': paris.name},
+          ]);
 
           // Arama sürerken aranan konumlar gösterilir.
           expect(
@@ -185,7 +196,7 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.textContaining('Aranan konumlar: ${france.name}'),
+            find.textContaining('Aranan konumlar: ${paris.name}'),
             findsOneWidget,
           );
 

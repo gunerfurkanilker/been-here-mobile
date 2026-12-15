@@ -138,13 +138,24 @@ class RoutesApiService {
   /// `POST /routes/discovery-deck/google-search`
   ///
   /// Elle Mekan Arama'da DB'de bulunamayan mekanı, kullanıcı "Ara" butonuna
-  /// bastığında destede seçili ülkelerde Google Places'ta arar. Bulunan
-  /// mekanlar backend'de DB'ye kaydedilir ve deste kart formatında döner.
+  /// bastığında destede seçili konumlarda Google Places'ta arar. [cities]
+  /// verilirse arama yalnızca o şehirlerde yapılır. Bulunan mekanlar
+  /// backend'de DB'ye kaydedilir ve deste kart formatında döner.
   Future<DeckGoogleSearchResult> searchDeckPlacesOnGoogle({
     required String query,
     required Iterable<String> countryCodes,
+    Iterable<DeckSearchCity> cities = const <DeckSearchCity>[],
     String lang = 'tr',
   }) async {
+    final cleanedCities = cities
+        .where((c) => c.countryCode.trim().isNotEmpty && c.name.trim().isNotEmpty)
+        .map(
+          (c) => <String, String>{
+            'country_code': c.countryCode.trim().toUpperCase(),
+            'name': c.name.trim(),
+          },
+        )
+        .toList(growable: false);
     final trimmedLang = lang.trim().isNotEmpty ? lang.trim() : 'tr';
     final payload = await apiClient.post(
       '/routes/discovery-deck/google-search',
@@ -156,6 +167,7 @@ class RoutesApiService {
             .where((c) => c.isNotEmpty)
             .toSet()
             .toList(growable: false),
+        if (cleanedCities.isNotEmpty) 'cities': cleanedCities,
       },
     );
 
