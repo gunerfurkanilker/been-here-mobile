@@ -76,7 +76,6 @@ class PlacesApiService {
     String? countryCode,
     List<String>? countryCodes,
     String? uiCategory,
-    String? googleType,
     String? vibe,
     int limit = 20,
   }) async {
@@ -103,8 +102,6 @@ class PlacesApiService {
         'country_codes': countryCodes,
       if (uiCategory != null && uiCategory.trim().isNotEmpty)
         'ui_category': uiCategory.trim(),
-      if (googleType != null && googleType.trim().isNotEmpty)
-        'google_type': googleType.trim(),
       if (vibe != null && vibe.trim().isNotEmpty) 'vibe': vibe.trim(),
       'limit': limit.clamp(1, 50),
     };
@@ -163,43 +160,6 @@ class PlacesApiService {
     return PlaceNearbyResponse.fromJson(
       _requireMap(payload, '/places/$encodedId/nearby'),
     );
-  }
-
-  /// 6) `POST /places/fetch-google`
-  Future<List<PlaceDiscoveryItem>> fetchFromGoogle({
-    required String query,
-    String searchMode = 'GLOBAL',
-    String lang = 'tr',
-    double? lat,
-    double? lng,
-    int? radius,
-    String? googleType,
-  }) async {
-    final normalizedMode = searchMode == 'NEARBY' ? 'NEARBY' : 'GLOBAL';
-    final body = <String, dynamic>{
-      'query': query.trim(),
-      'search_mode': normalizedMode,
-      if (lang.trim().isNotEmpty) 'lang': lang.trim(),
-      'lat': ?lat,
-      'lng': ?lng,
-      if (radius != null) 'radius': radius.clamp(100, 50000),
-      if (googleType != null && googleType.trim().isNotEmpty)
-        'google_type': googleType.trim(),
-    };
-
-    final payload = await apiClient.post('/places/fetch-google', body: body);
-    if (payload is! List) {
-      throw const BeenHereApiException(
-        statusCode: 500,
-        message: 'Google Haritalar yanıtı beklenen liste formatında değil.',
-        path: '/places/fetch-google',
-      );
-    }
-
-    return payload
-        .whereType<Map<String, dynamic>>()
-        .map(PlaceDiscoveryItem.fromJson)
-        .toList(growable: false);
   }
 
   /// 7) `POST /places/:id/vibes`
@@ -343,8 +303,7 @@ class PlacesApiService {
   }
 
   /// 16) `GET /places/:id/gallery` — kart arka yüzü kapak galerisi.
-  /// Backend, mekanın 3'ten az fotoğrafı varsa Google ham verisindeki ek
-  /// fotoğrafları çözüp kaydeder.
+  /// Backend mekanın kayıtlı fotoğraflarını (Commons / gezgin) döner.
   Future<List<PlaceGalleryPhoto>> fetchPlaceGallery(String placeId) async {
     final encodedId = Uri.encodeComponent(placeId.trim());
     final payload = await apiClient.get('/places/$encodedId/gallery');

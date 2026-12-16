@@ -34,7 +34,7 @@ enum RouteDeckSourceMode {
 
 /// Keşif destesi kategori seçimi (Stitch "Discovery Deck" tasarımı).
 /// Backend `GET /routes/discovery-deck?mode=PLACES` `deck_categories`
-/// filtresiyle birebir eşleşir (mekanın Google türlerinden türetilir).
+/// filtresiyle birebir eşleşir (OSM aktarımında `deck_categories`'e yazılır).
 /// Çoklu seçilebilir; hiçbiri seçili değilse "Tümü" geçerlidir.
 enum DeckPlaceCategory {
   museumArt('MUSEUM_ART', 'Müze & Sanat'),
@@ -204,7 +204,7 @@ class SwipeDeckPlaceItem {
   final PlaceDetailInfo detail;
 
   /// Mekanın girdiği deste kategorileri (backend `deck_categories`,
-  /// Google türlerinden türetilir). Arama listesindeki tür hapları kullanır.
+  /// OSM aktarımında yazılır). Arama listesindeki tür hapları kullanır.
   final Set<DeckPlaceCategory> deckCategories;
 
   factory SwipeDeckPlaceItem.fromJson(Map<String, dynamic> json) {
@@ -595,7 +595,6 @@ class RoutePrivateDocumentItem {
   }
 }
 
-/// "Elle Mekan Arama" Google aramasında aranan tek bir ülke.
 /// `GET /routes/discovery-deck` sayfası (Elle Mekan Arama "Daha fazla sonuç gör").
 class DeckPlacesPage {
   const DeckPlacesPage({
@@ -607,52 +606,6 @@ class DeckPlacesPage {
   final List<SwipeDeckPlaceItem> places;
   final bool hasMore;
   final int? nextOffset;
-}
-
-/// Elle Mekan Arama'da Google araması yapılacak, destede seçili şehir.
-class DeckSearchCity {
-  const DeckSearchCity({required this.countryCode, required this.name});
-
-  final String countryCode;
-  final String name;
-
-  @override
-  bool operator ==(Object other) =>
-      other is DeckSearchCity &&
-      other.countryCode == countryCode &&
-      other.name == name;
-
-  @override
-  int get hashCode => Object.hash(countryCode, name);
-}
-
-class DeckSearchCountry {
-  const DeckSearchCountry({required this.countryCode, required this.label});
-
-  final String countryCode;
-
-  /// Kullanıcıya gösterilen ülke adı ("Almanya").
-  final String label;
-
-  @override
-  bool operator ==(Object other) =>
-      other is DeckSearchCountry &&
-      other.countryCode == countryCode &&
-      other.label == label;
-
-  @override
-  int get hashCode => Object.hash(countryCode, label);
-}
-
-/// `POST /routes/discovery-deck/google-search` yanıtı.
-class DeckGoogleSearchResult {
-  const DeckGoogleSearchResult({
-    required this.places,
-    required this.searchedCountryLabels,
-  });
-
-  final List<SwipeDeckPlaceItem> places;
-  final List<String> searchedCountryLabels;
 }
 
 /// Kullanıcının kişisel mekan listesi (Keşif Listelerin hapları).

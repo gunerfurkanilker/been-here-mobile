@@ -12,7 +12,7 @@ import '../view_models/route_builder_view_model.dart';
 // Stitch "Discovery Deck v9" tasarımı. Ön yüzün sağ üstündeki iki buton kartı
 // çevirir ve arka yüzde mekan detayı yerine şu görünümlerden birini açar:
 // - Büyüteç  -> "Arama" ([DiscoveryDeckSearchFace]): tür hapları, sonuçlar
-//   Keşif Listesi / Arama Sonuçları / Google Arama Sonuçları gruplarında
+//   Keşif Listesi / Arama Sonuçları gruplarında
 // - Bayrak   -> "Kaydedilenler" ([DiscoveryDeckFlaggedFace]): Keşif
 //   Listelerin, haplar kullanıcının liste adları
 // Satırlar ortaktır: (fotoğraf) + ad, "Kategori · Şehir", puan · Açık/Kapalı
@@ -350,7 +350,7 @@ class DiscoveryDeckPlaceListRow extends StatelessWidget {
   final bool showPhoto;
 
   /// Fotoğraf yoksa yer tutucu görsel yerine gösterilecek ikon kutusu
-  /// (tasarım: Google sonuçları).
+  /// (ör. fotoğrafsız mekanlar).
   final PhosphorIconData? photoFallbackIcon;
 
   /// Puanın yanında Açık/Kapalı yerine gösterilecek öğe (ör. liste adı).
@@ -517,10 +517,7 @@ class _DeckBackMessage extends StatelessWidget {
     required this.title,
     this.body,
     this.actionLabel,
-    this.actionIcon,
-    this.actionKey,
     this.onAction,
-    this.footer,
     this.inline = false,
   });
 
@@ -530,10 +527,7 @@ class _DeckBackMessage extends StatelessWidget {
   final String title;
   final String? body;
   final String? actionLabel;
-  final PhosphorIconData? actionIcon;
-  final Key? actionKey;
   final VoidCallback? onAction;
-  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -580,7 +574,6 @@ class _DeckBackMessage extends StatelessWidget {
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 14),
               FilledButton(
-                key: actionKey,
                 onPressed: onAction,
                 style: FilledButton.styleFrom(
                   backgroundColor: BeenHereColors.primaryContainer,
@@ -591,30 +584,14 @@ class _DeckBackMessage extends StatelessWidget {
                     vertical: 10,
                   ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (actionIcon != null) ...[
-                      PhosphorIcon(
-                        actionIcon!,
-                        size: 18,
-                        color: BeenHereColors.onPrimaryContainer,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: Text(
-                        actionLabel!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  actionLabel!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
             ],
-            if (footer != null) ...[const SizedBox(height: 10), footer!],
           ],
         );
     if (inline) {
@@ -695,9 +672,9 @@ class _DeckSearchGroupHeader extends StatelessWidget {
 // MANUEL MEKAN ARAMA (büyüteç)
 // -----------------------------------------------------------------------------
 
-/// v9: sonuçlar üç grupta listelenir: "Keşif Listesi" (destedeki mekanlar),
-/// "Arama Sonuçları" (veritabanı) ve kullanıcı isterse "Google Arama
-/// Sonuçları". Haplar mekan türüne (deste kategorisi) göre süzer.
+/// v9: sonuçlar iki grupta listelenir: "Keşif Listesi" (destedeki mekanlar)
+/// ve "Arama Sonuçları" (veritabanı). Haplar mekan türüne (deste kategorisi)
+/// göre süzer.
 class DiscoveryDeckSearchFace extends StatefulWidget {
   const DiscoveryDeckSearchFace({
     super.key,
@@ -739,14 +716,9 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
     unawaited(widget.viewModel.searchDeckPlacesRemote(_query));
   }
 
-  /// Sonuçların altındaki bölüm: "Daha fazla sonuç gör" → (sonuçlar bitince)
-  /// "Google Haritalar'da Ara" → Google arama durumu.
-  Widget? _buildFooter({
-    required RouteBuilderViewModel vm,
-    required String trimmed,
-    required ManualGoogleSearchStatus googleState,
-    required bool hasGoogleResults,
-  }) {
+  /// Sonuçların altındaki bölüm: "Daha fazla sonuç gör" ya da (sonuçlar
+  /// bitince) "Başka sonuç yok".
+  Widget? _buildFooter({required RouteBuilderViewModel vm}) {
     if (!vm.isSwipeDeckRemoteEnabled || !vm.hasSelectedCityForDeck) {
       return null;
     }
@@ -813,72 +785,11 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
       );
     }
 
-    // Veritabanındaki tüm sonuçlar alındı.
-    switch (googleState) {
-      case ManualGoogleSearchStatus.searching:
-        return Padding(
-          key: const ValueKey<String>('manual-google-search-loading'),
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.4),
-              ),
-              const SizedBox(height: 12),
-              _searchedLocationsLine(),
-            ],
-          ),
-        );
-      case ManualGoogleSearchStatus.error:
-        return _DeckBackMessage(
-          inline: true,
-          icon: PhosphorIcons.warningCircle(PhosphorIconsStyle.regular),
-          title: 'Arama yapılamadı',
-          body: vm.manualGoogleSearchErrorMessage ??
-              'Arama motorunda arama yapılırken bir hata oluştu.',
-          actionLabel: 'Tekrar Dene',
-          onAction: () => unawaited(vm.searchDeckPlacesOnGoogle(trimmed)),
-        );
-      case ManualGoogleSearchStatus.done:
-        if (hasGoogleResults) return null;
-        return _DeckBackMessage(
-          key: const ValueKey<String>('manual-google-search-empty'),
-          inline: true,
-          icon: PhosphorIcons.magnifyingGlassMinus(PhosphorIconsStyle.regular),
-          title: 'Seçili konumlarda bu mekanı bulamadık',
-          footer: _searchedLocationsLine(),
-        );
-      case ManualGoogleSearchStatus.idle:
-        break;
-    }
-    if (vm.shouldOfferManualGoogleSearch(_query)) {
-      return _DeckBackMessage(
-        key: const ValueKey<String>('manual-google-search-prompt'),
-        inline: true,
-        icon: PhosphorIcons.globeHemisphereEast(PhosphorIconsStyle.regular),
-        title: 'Başka sonuç yok',
-        body: 'Aradığını bulamadıysan Google Haritalar üzerinden arayabilirsin.',
-        actionLabel: "Google Haritalar'da Ara",
-        actionIcon: PhosphorIcons.globeHemisphereEast(PhosphorIconsStyle.bold),
-        actionKey: const ValueKey<String>('manual-google-search-button'),
-        onAction: () {
-          HapticFeedback.selectionClick();
-          unawaited(vm.searchDeckPlacesOnGoogle(trimmed));
-        },
-      );
-    }
     return Padding(
       key: const ValueKey<String>('manual-search-end'),
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Text(
-        trimmed.isNotEmpty &&
-                trimmed.length <
-                    RouteBuilderViewModel.minManualGoogleSearchQueryLength
-            ? 'Başka sonuç yok. Google Haritalar araması için en az 3 harf yaz.'
-            : 'Başka sonuç yok.',
+        'Başka sonuç yok.',
         textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 12,
@@ -951,17 +862,12 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
     );
   }
 
-  Widget _row(
-    SwipeDeckPlaceItem place,
-    Set<String> selectedIds, {
-    PhosphorIconData? fallbackIcon,
-  }) {
+  Widget _row(SwipeDeckPlaceItem place, Set<String> selectedIds) {
     final vm = widget.viewModel;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: DiscoveryDeckPlaceListRow(
         place: place,
-        photoFallbackIcon: fallbackIcon,
         trailing: _addToggleButton(
           place: place,
           isAdded: selectedIds.contains(place.id),
@@ -975,28 +881,6 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
     );
   }
 
-  Widget _searchedLocationsLine() {
-    final label = widget.viewModel.manualGoogleSearchLocationsLabel;
-    if (label.isEmpty) return const SizedBox.shrink();
-    return Text.rich(
-      key: const ValueKey<String>('manual-google-search-locations'),
-      TextSpan(
-        children: [
-          TextSpan(
-            text: 'Aranan konumlar: ',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: BeenHereColors.onSurface,
-            ),
-          ),
-          TextSpan(text: label),
-        ],
-      ),
-      textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 12, color: BeenHereColors.onSurfaceVariant),
-    );
-  }
-
   bool _matchesType(SwipeDeckPlaceItem place) =>
       _typeFilter == null || place.deckCategories.contains(_typeFilter);
 
@@ -1007,7 +891,6 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
       builder: (context, _) {
         final vm = widget.viewModel;
         final remote = vm.isSwipeDeckRemoteEnabled;
-        final trimmed = _query.trim();
 
         // 2) Arama Sonuçları: bu metin için "Daha fazla sonuç gör" ile gelenler
         //    (canlıda bunlar desteye de eklenir; Keşif Listesi'nde tekrar edilmez).
@@ -1026,18 +909,8 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
             : catalog
                   .where((p) => !deckIds.contains(p.id))
                   .toList(growable: false);
-        // 3) Google Arama Sonuçları: kullanıcı onayıyla
-        final googleState = remote && vm.manualGoogleSearchQuery == trimmed
-            ? vm.manualGoogleSearchStatus
-            : ManualGoogleSearchStatus.idle;
-        final googleAll = googleState == ManualGoogleSearchStatus.done
-            ? vm.manualGoogleSearchResults
-                  .where((p) => !deckIds.contains(p.id))
-                  .toList(growable: false)
-            : const <SwipeDeckPlaceItem>[];
-
         final types = <DeckPlaceCategory>{
-          for (final p in [...deckAll, ...dbAll, ...googleAll])
+          for (final p in [...deckAll, ...dbAll])
             ...p.deckCategories,
         };
         final typeOptions = DeckPlaceCategory.values
@@ -1049,16 +922,10 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
 
         final deck = deckAll.where(_matchesType).toList(growable: false);
         final db = dbAll.where(_matchesType).toList(growable: false);
-        final google = googleAll.where(_matchesType).toList(growable: false);
-        final total = deck.length + db.length + google.length;
+        final total = deck.length + db.length;
         final selectedIds = vm.selectedDeckPlaces.map((p) => p.id).toSet();
 
-        final footer = _buildFooter(
-          vm: vm,
-          trimmed: trimmed,
-          googleState: googleState,
-          hasGoogleResults: googleAll.isNotEmpty,
-        );
+        final footer = _buildFooter(vm: vm);
 
         final Widget body = ListView(
           key: const ValueKey<String>('manual-search-results'),
@@ -1066,9 +933,7 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
           physics: const BouncingScrollPhysics(),
           children: [
             // Sonuçlar bitince alttaki bölüm ("Başka sonuç yok") yeterli.
-            if (total == 0 &&
-                !vm.isManualSearchExhausted(_query) &&
-                googleState == ManualGoogleSearchStatus.idle)
+            if (total == 0 && !vm.isManualSearchExhausted(_query))
               _DeckBackMessage(
                 key: const ValueKey<String>('manual-search-empty'),
                 inline: true,
@@ -1099,28 +964,6 @@ class _DiscoveryDeckSearchFaceState extends State<DiscoveryDeckSearchFace> {
               ),
               for (final p in db) _row(p, selectedIds),
               const SizedBox(height: 8),
-            ],
-            if (google.isNotEmpty) ...[
-              _DeckSearchGroupHeader(
-                key: const ValueKey<String>('search-group-google'),
-                icon: PhosphorIcons.globeHemisphereEast(
-                  PhosphorIconsStyle.bold,
-                ),
-                title: 'Google Arama Sonuçları',
-                count: google.length,
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _searchedLocationsLine(),
-              ),
-              for (final p in google)
-                _row(
-                  p,
-                  selectedIds,
-                  fallbackIcon: PhosphorIcons.globeHemisphereEast(
-                    PhosphorIconsStyle.regular,
-                  ),
-                ),
             ],
             ?footer,
           ],

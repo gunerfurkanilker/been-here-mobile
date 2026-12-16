@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../../../data/services/been_here_api_client.dart';
 import '../../../../data/repositories/static_place_discovery_repository.dart';
 import '../../../../data/stores/geography_store.dart';
 import '../../../../data/stores/places_store.dart';
@@ -247,127 +246,6 @@ class PlaceSearchViewModel extends ChangeNotifier
   String get suggestedNextListTitle => isUsingRemoteData
       ? (_placesStore?.suggestedNextListTitle ?? 'Favori Liste 1')
       : 'Favori Liste ${_favoriteLists.length + 1}';
-  bool get canFetchFromGoogle => isUsingRemoteData
-      ? (_placesStore?.canFetchFromGoogle ?? false)
-      : placeSearchQuery.trim().length >= 3;
-  String get googleFetchPrompt => isUsingRemoteData
-      ? (_placesStore?.googleFetchPrompt ??
-          "Aradığınız mekanı bulamadınız mı? Google Haritalar'da Ara")
-      : "Aradığınız mekanı bulamadınız mı? Google Haritalar'da Ara";
-
-  /// Google Haritalar fallback araması için aktif metin veya konum filtresi
-  /// üzerinden türetilen efektif arama sorgusu.
-  String get effectiveGoogleFallbackQuery {
-    final draft = draftSearchInput.trim();
-    if (draft.isNotEmpty) {
-      return draft;
-    }
-
-    final committed = placeSearchQuery.trim();
-    if (committed.isNotEmpty) {
-      return committed;
-    }
-
-    final hasEnabledPills = filterPills.any((p) => p.isEnabled);
-    if (hasEnabledPills ||
-        selectedDistrictNames.isNotEmpty ||
-        selectedCities.isNotEmpty ||
-        selectedFullCountryCodes.isNotEmpty) {
-      final enabledLocationLabels = <String>[];
-      if (hasEnabledPills) {
-        for (final pill in filterPills) {
-          if (!pill.isEnabled) continue;
-          final label = pill.label.trim();
-          if (label.isNotEmpty) {
-            enabledLocationLabels.add(label);
-          }
-        }
-      } else {
-        for (final district in selectedDistrictNames) {
-          final trimmed = district.trim();
-          if (trimmed.isNotEmpty) {
-            enabledLocationLabels.add(trimmed);
-          }
-        }
-        for (final city in selectedCities) {
-          final trimmed = city.trim();
-          if (trimmed.isNotEmpty) {
-            enabledLocationLabels.add(trimmed);
-          }
-        }
-        for (final code in selectedFullCountryCodes) {
-          final resolved = _resolveCountryDisplayName(code);
-          if (resolved.isNotEmpty) {
-            enabledLocationLabels.add(resolved);
-          }
-        }
-        for (final continent in selectedFullContinents) {
-          if (continent != ContinentFilter.global) {
-            enabledLocationLabels.add(_continentDisplayName(continent));
-          }
-        }
-      }
-
-      if (enabledLocationLabels.isNotEmpty) {
-        return '${enabledLocationLabels.join(' ')} gezilecek yerler';
-      }
-    }
-
-    if (isUsingRemoteData && displayedPlaces.isEmpty) {
-      return 'Popüler Turistik Mekanlar';
-    }
-
-    return '';
-  }
-
-  String _resolveCountryDisplayName(String countryCode) {
-    final normalized = countryCode.trim().toUpperCase();
-    if (normalized.isEmpty) return '';
-    for (final continent in selectableContinents) {
-      for (final country in getCountriesForContinent(continent)) {
-        if (country.code.toUpperCase() == normalized) {
-          return country.nameTr;
-        }
-      }
-    }
-    return normalized;
-  }
-
-  static String _continentDisplayName(ContinentFilter continent) {
-    switch (continent) {
-      case ContinentFilter.global:
-        return 'Global';
-      case ContinentFilter.europe:
-        return 'Avrupa';
-      case ContinentFilter.asia:
-        return 'Asya';
-      case ContinentFilter.northAmerica:
-        return 'Kuzey Amerika';
-      case ContinentFilter.southAmerica:
-        return 'Güney Amerika';
-      case ContinentFilter.africa:
-        return 'Afrika';
-      case ContinentFilter.oceania:
-        return 'Okyanusya';
-    }
-  }
-
-  /// "Aradığınız mekanı bulamadınız mı?" kartı hem Yakınımdaki Mekanlar,
-  /// hem Konum Bağımsız Genel Arama modlarında, hem de canlı backend modunda
-  /// aktif filtre/boş sonuç durumlarında listenin sonunda görünür.
-  bool get shouldShowNotFoundBannerAtEnd =>
-      BeenHereApiConfig.googlePlacesEnabled &&
-      (searchMode == PlaceSearchMode.nearby ||
-      searchMode == PlaceSearchMode.globalSearch ||
-      placeSearchQuery.trim().isNotEmpty ||
-      (isUsingRemoteData &&
-          ((_placesStore?.canFetchFromGoogle ?? false) ||
-              hasFilterPills ||
-              selectedDistrictNames.isNotEmpty ||
-              selectedCities.isNotEmpty ||
-              selectedFullCountryCodes.isNotEmpty ||
-              displayedPlaces.isEmpty)));
-
   List<UserFavoritePlaceList> get favoriteLists => isUsingRemoteData
       ? _placesStore!.favoriteLists
       : List<UserFavoritePlaceList>.unmodifiable(_favoriteLists);
@@ -670,52 +548,6 @@ class PlaceSearchViewModel extends ChangeNotifier
     _userEditableRoutes[index] =
         currentRoute.copyWith(placeIds: updatedPlaceIds);
     notifyListeners();
-  }
-
-  /// Google Haritalar fallback tetikleyicisi (Min. 3 karakter kuralı - Asenkron Canlı Mod)
-  Future<List<PlaceDiscoveryItem>> fetchFromGoogleMapsFallbackAsync({
-    String? customQuery,
-  }) async {
-    final overrideQuery = customQuery?.trim() ?? '';
-    final candidate = overrideQuery.isNotEmpty
-        ? overrideQuery
-        : effectiveGoogleFallbackQuery;
-
-    if (isUsingRemoteData) {
-      final fetched = await _placesStore!.fetchFromGoogleFallback(
-        query: candidate,
-        searchMode: isNearbyMode ? 'NEARBY' : 'GLOBAL',
-      );
-      if (fetched.isNotEmpty && _geographyStore != null) {
-        unawaited(_geographyStore.refresh(lang: _geographyStore.lang));
-      }
-      return fetched;
-    }
-
-    final created = fetchFromGoogleMapsFallback();
-    return created != null ? <PlaceDiscoveryItem>[created] : const <PlaceDiscoveryItem>[];
-  }
-
-  /// Google Haritalar fallback tetikleyicisi (Min. 3 karakter kuralı - Statik Senkron)
-  PlaceDiscoveryItem? fetchFromGoogleMapsFallback() {
-    final candidate = placeSearchQuery.trim().isNotEmpty
-        ? placeSearchQuery.trim()
-        : draftSearchInput.trim();
-    final effectiveQuery =
-        candidate.length >= 3 ? candidate : 'Gizli Kanyon Seyir Terası';
-    final pillContinent = filterPills
-        .where((p) => p.isEnabled && p.continent != null)
-        .map((p) => p.continent!)
-        .firstOrNull;
-    final activeContinent = selectedFullContinents.isNotEmpty
-        ? selectedFullContinents.first
-        : (pillContinent ?? ContinentFilter.europe);
-    final created = _repository.createPlaceFromGoogleFallback(
-      query: effectiveQuery,
-      activeContinent: activeContinent,
-    );
-    notifyListeners();
-    return created;
   }
 
   // --- Sahibinden.com Tarzı Özel Liste (Flag) Yönetimi ---

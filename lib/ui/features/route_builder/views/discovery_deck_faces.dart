@@ -1574,8 +1574,8 @@ class _DiscoveryDeckBackFaceState extends State<DiscoveryDeckBackFace> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(widget.viewModel.loadPlaceAiOverview(widget.place.id));
-      // Kapak galerisi: mekanın 3'ten az fotoğrafı varsa backend Google ham
-      // verisindeki ek fotoğrafları çözüp döner.
+      // Kapak galerisi: mekanın 3'ten az fotoğrafı varsa backend'deki
+      // kayıtlı fotoğraflar (Commons / gezgin) yüklenir.
       if (widget.place.detail.gallery.length < 3) {
         unawaited(widget.viewModel.loadPlaceGallery(widget.place.id));
       }

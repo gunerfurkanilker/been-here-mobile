@@ -124,9 +124,6 @@ class BuilderCityCatalogItem {
   final String imageUrl;
 }
 
-/// Elle Mekan Arama'da kullanıcı onaylı Google Places aramasının durumu.
-enum ManualGoogleSearchStatus { idle, searching, done, error }
-
 class BuilderCountryCatalogItem {
   const BuilderCountryCatalogItem({
     required this.code,
@@ -5796,25 +5793,6 @@ class RouteBuilderViewModel extends ChangeNotifier
   String? _deckManualSearchQuery;
   bool _remoteManualSearchHasMore = true;
 
-  // --- Elle Mekan Arama: Google Places (arama motoru) araması ---
-  /// Google araması için gereken en kısa metin (backend ile aynı kural).
-  static const int minManualGoogleSearchQueryLength = 3;
-
-  ManualGoogleSearchStatus _manualGoogleSearchStatus =
-      ManualGoogleSearchStatus.idle;
-  ManualGoogleSearchStatus get manualGoogleSearchStatus =>
-      _manualGoogleSearchStatus;
-  String? _manualGoogleSearchQuery;
-  String? get manualGoogleSearchQuery => _manualGoogleSearchQuery;
-  List<SwipeDeckPlaceItem> _manualGoogleSearchResults =
-      const <SwipeDeckPlaceItem>[];
-  List<SwipeDeckPlaceItem> get manualGoogleSearchResults =>
-      _manualGoogleSearchResults;
-  String? _manualGoogleSearchErrorMessage;
-  String? get manualGoogleSearchErrorMessage => _manualGoogleSearchErrorMessage;
-  List<String> _manualGoogleSearchedCountryLabels = const <String>[];
-  int _manualGoogleSearchGeneration = 0;
-
   // --- Keşif Destesi: Keşif Listelerin (kart arka yüzü, bayrak butonu) ---
   List<DeckFlaggedPlace> _flaggedDeckPlaces = const <DeckFlaggedPlace>[];
 
@@ -6688,10 +6666,6 @@ class RouteBuilderViewModel extends ChangeNotifier
     _isSearchingRemoteDeckPlaces = false;
     _remoteManualSearchErrorMessage = null;
     _lastCompletedRemoteManualSearchQuery = null;
-    if (_manualGoogleSearchQuery != null &&
-        _manualGoogleSearchQuery != trimmed) {
-      _resetManualGoogleSearch();
-    }
     if (!_isDisposed) notifyListeners();
   }
 
@@ -6794,113 +6768,6 @@ class RouteBuilderViewModel extends ChangeNotifier
     }
   }
 
-  /// Google araması yapılacak şehirler: destede seçili şehirler. Boş değilse
-  /// arama ülke geneli yerine yalnızca bu şehirlerde yapılır.
-  List<DeckSearchCity> get manualGoogleSearchCities {
-    final cities = <DeckSearchCity>[];
-    final seen = <String>{};
-    for (final key in _selectedCityKeys) {
-      final idx = key.indexOf(':');
-      if (idx <= 0 || idx + 1 >= key.length) continue;
-      final code = key.substring(0, idx).trim().toUpperCase();
-      final name = key.substring(idx + 1).trim();
-      if (code.isEmpty || name.isEmpty) continue;
-      if (seen.add('$code:${_normalizeTr(name)}')) {
-        cities.add(DeckSearchCity(countryCode: code, name: name));
-      }
-    }
-    return List<DeckSearchCity>.unmodifiable(cities);
-  }
-
-  /// Google araması yapılacak ülkeler: destede seçili ülkeler.
-  List<DeckSearchCountry> get manualGoogleSearchCountries {
-    _ensureCatalogCache();
-    final codes = effectiveSelectedCountryCodes.toList()..sort();
-    return List<DeckSearchCountry>.unmodifiable(
-      codes.map(
-        (code) => DeckSearchCountry(
-          countryCode: code,
-          label: _resolveCountryMeta(code).name,
-        ),
-      ),
-    );
-  }
-
-  /// "Aranan konumlar: İstanbul, Roma" satırı için şehir (şehir yoksa ülke)
-  /// adları: arama sürerken seçimden, tamamlanınca backend'in gerçekten
-  /// aradığı konumlardan.
-  String get manualGoogleSearchLocationsLabel {
-    final selectedCities = manualGoogleSearchCities;
-    final labels = _manualGoogleSearchStatus == ManualGoogleSearchStatus.done &&
-            _manualGoogleSearchedCountryLabels.isNotEmpty
-        ? _manualGoogleSearchedCountryLabels
-        : selectedCities.isNotEmpty
-            ? selectedCities.map((c) => c.name).toList()
-            : manualGoogleSearchCountries.map((c) => c.label).toList();
-    return labels.join(', ');
-  }
-
-  /// "Daha fazla sonuç gör" ile DB'deki tüm sonuçlar alındıktan sonra
-  /// "Google Haritalar'da Ara" gösterilir mi? Google araması kendiliğinden başlamaz.
-  bool shouldOfferManualGoogleSearch(String query) {
-    if (!BeenHereApiConfig.googlePlacesEnabled) return false;
-    if (!isSwipeDeckRemoteEnabled || !hasSelectedCityForDeck) return false;
-    final trimmed = query.trim();
-    if (trimmed.length < minManualGoogleSearchQueryLength) return false;
-    if (_isSearchingRemoteDeckPlaces) return false;
-    if (_remoteManualSearchErrorMessage != null) return false;
-    // "Daha fazla sonuç gör" ile veritabanındaki tüm sonuçlar alınmış olmalı.
-    if (!isManualSearchExhausted(trimmed)) return false;
-    return _manualGoogleSearchStatus == ManualGoogleSearchStatus.idle ||
-        _manualGoogleSearchQuery != trimmed;
-  }
-
-  /// Kullanıcı "Ara" butonuna bastığında seçili konumlarda Google Places araması yapar.
-  Future<void> searchDeckPlacesOnGoogle(String query) async {
-    final trimmed = query.trim();
-    if (!isSwipeDeckRemoteEnabled ||
-        trimmed.length < minManualGoogleSearchQueryLength) {
-      return;
-    }
-    final countries = manualGoogleSearchCountries;
-    if (countries.isEmpty) return;
-
-    final generation = ++_manualGoogleSearchGeneration;
-    _manualGoogleSearchQuery = trimmed;
-    _manualGoogleSearchStatus = ManualGoogleSearchStatus.searching;
-    _manualGoogleSearchErrorMessage = null;
-    _manualGoogleSearchResults = const <SwipeDeckPlaceItem>[];
-    _manualGoogleSearchedCountryLabels = const <String>[];
-    if (!_isDisposed) notifyListeners();
-
-    try {
-      final result = await _routesApiService!.searchDeckPlacesOnGoogle(
-        query: trimmed,
-        countryCodes: countries.map((c) => c.countryCode),
-        cities: manualGoogleSearchCities,
-        lang: _geographyStore?.lang ?? 'tr',
-      );
-      if (_isDisposed || generation != _manualGoogleSearchGeneration) return;
-      _manualGoogleSearchResults =
-          List<SwipeDeckPlaceItem>.unmodifiable(result.places);
-      _manualGoogleSearchedCountryLabels =
-          List<String>.unmodifiable(result.searchedCountryLabels);
-      _manualGoogleSearchStatus = ManualGoogleSearchStatus.done;
-      notifyListeners();
-    } on BeenHereApiException catch (error) {
-      if (_isDisposed || generation != _manualGoogleSearchGeneration) return;
-      _manualGoogleSearchStatus = ManualGoogleSearchStatus.error;
-      _manualGoogleSearchErrorMessage = error.message;
-      notifyListeners();
-    } catch (_) {
-      if (_isDisposed || generation != _manualGoogleSearchGeneration) return;
-      _manualGoogleSearchStatus = ManualGoogleSearchStatus.error;
-      _manualGoogleSearchErrorMessage =
-          'Arama motorunda arama yapılırken bir hata oluştu.';
-      notifyListeners();
-    }
-  }
-
   /// Keşif Listelerin görünümü canlı servise bağlı mı?
   bool get isFlaggedDeckRemoteEnabled => isSwipeDeckRemoteEnabled;
 
@@ -6936,15 +6803,6 @@ class RouteBuilderViewModel extends ChangeNotifier
           'Kaydedilen mekanlar yüklenirken bir hata oluştu.';
       notifyListeners();
     }
-  }
-
-  void _resetManualGoogleSearch() {
-    ++_manualGoogleSearchGeneration;
-    _manualGoogleSearchStatus = ManualGoogleSearchStatus.idle;
-    _manualGoogleSearchQuery = null;
-    _manualGoogleSearchResults = const <SwipeDeckPlaceItem>[];
-    _manualGoogleSearchErrorMessage = null;
-    _manualGoogleSearchedCountryLabels = const <String>[];
   }
 
   /// Seçili kaynak modu ile Swipe & Pick mekan destesini açar ve canlı DB bağlıysa yükler
