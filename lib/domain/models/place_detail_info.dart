@@ -2,13 +2,11 @@
 /// JSON'undan (deste öğesi veya `GET /places/:id`) türetilen ek bilgiler.
 ///
 /// Tüm alanlar opsiyoneldir: veri yoksa arayüz "Veri yok" / "Tanımsız" yazar.
-/// Sahte/varsayılan veri ÜRETİLMEZ. Google ham verisi (`raw_google_payload`)
-/// okunmaz: Google Places içeriği saklanmadığı için yalnızca kendi alanlarımız
-/// kullanılır. OSM kaynaklı mekanlarda (`source: osm`) açılış saatleri
+/// Sahte/varsayılan veri ÜRETİLMEZ. Mekan verisi OpenStreetMap'ten gelir
+/// (`source: osm`); açılış saatleri
 /// backend'in `opening_hours.periods` / `utc_offset_minutes` alanlarından gelir.
 class PlaceDetailInfo {
   const PlaceDetailInfo({
-    this.googlePlaceId,
     this.district = '',
     this.categoryLabel,
     this.rating,
@@ -30,14 +28,13 @@ class PlaceDetailInfo {
   /// Mekan verisi OpenStreetMap'ten mi? ("© OpenStreetMap katkıcıları" atfı için)
   final bool isOsmSource;
 
-  final String? googlePlaceId;
   final String district;
   final String? categoryLabel;
 
-  /// 0'dan büyükse gösterilir (Google puanı ile senkronize `average_rating`).
+  /// 0'dan büyükse gösterilir (`average_rating`).
   final double? rating;
 
-  /// Google `userRatingCount` (ham payload) — yorum sayısı.
+  /// Yorum sayısı (şimdilik kaynak yok).
   final int? ratingCount;
   final String? address;
   final double? latitude;
@@ -47,7 +44,7 @@ class PlaceDetailInfo {
   /// çünkü kullanıcının saat dilimi mekanınkiyle aynı olmayabilir.
   final int? utcOffsetMinutes;
 
-  /// Google `weekdayDescriptions` (Pazartesi'den başlar).
+  /// `opening_hours.weekday_descriptions` (Pazartesi'den başlar).
   final List<String> weekdayDescriptions;
   final List<PlaceOpeningPeriod> openingPeriods;
   final List<PlaceGalleryPhoto> gallery;
@@ -131,7 +128,6 @@ class PlaceDetailInfo {
     }
 
     return PlaceDetailInfo(
-      googlePlaceId: nonEmpty(json['google_place_id']),
       district: nonEmpty(json['district']) ?? '',
       categoryLabel: categoryLabel,
       rating: rating,
@@ -439,7 +435,7 @@ class PlaceCommunityWarning {
   final int votes;
 }
 
-/// Google Places verisi saklanmadığı için boş kalan mekan alanlarında
+/// Verisi olmayan mekan alanlarında
 /// gösterilen ortak ibareler.
 class PlaceDataLabels {
   PlaceDataLabels._();

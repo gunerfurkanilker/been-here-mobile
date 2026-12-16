@@ -438,46 +438,4 @@ class StaticPlaceDiscoveryRepository {
     });
     return others;
   }
-
-  /// Google Haritalar fallback (`POST /places/fetch-google`) simülasyonu
-  PlaceDiscoveryItem createPlaceFromGoogleFallback({
-    required String query,
-    required ContinentFilter activeContinent,
-  }) {
-    final cleanName = query.trim();
-    final continent = activeContinent == ContinentFilter.global
-        ? ContinentFilter.europe
-        : activeContinent;
-
-    final newPlace = PlaceDiscoveryItem(
-      id: 'place-google-${DateTime.now().millisecondsSinceEpoch}',
-      name: cleanName,
-      shortSummary:
-          'Google Haritalar (Places API) üzerinden anlık olarak çekilip Been Here veritabanına çoklu dil desteğiyle kaydedilen yeni keşif noktası.',
-      continent: continent,
-      countryCode: 'TR',
-      countryName: 'Türkiye',
-      city: 'Keşif Noktası',
-      uiCategory: 'DESTINATION',
-      categoryLabel: 'Google Places Kaydı',
-      averageRating: 4.7,
-      verifiedVisitCount: 1,
-      distanceKmFromUser: 4.5,
-      photoUrls: const [
-        'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80',
-        'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=900&q=80',
-      ],
-      communityVibes: const [
-        'Yeni Keşif',
-        'Google Places',
-        'Gezgin Önerisi',
-      ],
-      warnings: const [],
-      relatedRouteIds: const ['route-tr-marmaris-00'],
-      isFromGoogleFallback: true,
-    );
-
-    _places.insert(0, newPlace);
-    return newPlace;
-  }
 }

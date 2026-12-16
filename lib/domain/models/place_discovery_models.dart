@@ -173,7 +173,6 @@ class PlaceDiscoveryItem {
     required this.communityVibes,
     required this.warnings,
     required this.relatedRouteIds,
-    this.isFromGoogleFallback = false,
     this.photoAuthors = const <String>[],
     this.communityVibeCounts = const <String, int>{},
     this.isClosed = false,
@@ -204,8 +203,6 @@ class PlaceDiscoveryItem {
   /// Bu mekanın geçtiği yayınlanmış (`PUBLISHED`) rotaların ID listesi
   final List<String> relatedRouteIds;
 
-  /// Google Haritalar fallback ile anlık eklendiyse true
-  final bool isFromGoogleFallback;
 
   /// Fotoğraflara karşılık gelen gezgin atıfları
   final List<String> photoAuthors;
@@ -341,7 +338,6 @@ class PlaceDiscoveryItem {
       communityVibes: vibeParsed.vibes,
       warnings: warningState.warnings,
       relatedRouteIds: parseJsonStringList(json['related_route_ids']),
-      isFromGoogleFallback: parseJsonBool(json['is_from_google_fallback']),
       photoAuthors: resolvedAuthors,
       communityVibeCounts: vibeParsed.counts,
       isClosed: warningState.isClosed,
@@ -409,7 +405,6 @@ class PlaceDiscoveryItem {
     }
 
     return PlaceDiscoveryItem.fromJson(merged).copyWith(
-      isFromGoogleFallback: isFromGoogleFallback,
     );
   }
 
@@ -445,7 +440,6 @@ class PlaceDiscoveryItem {
       'related_route_ids': relatedRouteIds,
       'is_flagged': isFlagged,
       'flagged_in_list_ids': flaggedInListIds,
-      'is_from_google_fallback': isFromGoogleFallback,
     };
   }
 
@@ -467,7 +461,6 @@ class PlaceDiscoveryItem {
     List<String>? communityVibes,
     List<String>? warnings,
     List<String>? relatedRouteIds,
-    bool? isFromGoogleFallback,
     List<String>? photoAuthors,
     Map<String, int>? communityVibeCounts,
     bool? isClosed,
@@ -495,7 +488,6 @@ class PlaceDiscoveryItem {
       communityVibes: communityVibes ?? this.communityVibes,
       warnings: warnings ?? this.warnings,
       relatedRouteIds: relatedRouteIds ?? this.relatedRouteIds,
-      isFromGoogleFallback: isFromGoogleFallback ?? this.isFromGoogleFallback,
       photoAuthors: photoAuthors ?? this.photoAuthors,
       communityVibeCounts: communityVibeCounts ?? this.communityVibeCounts,
       isClosed: isClosed ?? this.isClosed,
@@ -756,18 +748,12 @@ class PlaceSearchResponse {
     required this.items,
     required this.count,
     int? totalCount,
-    required this.canFetchFromGoogle,
-    required this.minGoogleQueryLength,
-    required this.googleFetchPrompt,
   }) : totalCount = totalCount ?? count;
 
   final String searchMode;
   final List<PlaceDiscoveryItem> items;
   final int count;
   final int totalCount;
-  final bool canFetchFromGoogle;
-  final int minGoogleQueryLength;
-  final String googleFetchPrompt;
 
   factory PlaceSearchResponse.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];
@@ -777,8 +763,6 @@ class PlaceSearchResponse {
             .map(PlaceDiscoveryItem.fromJson)
             .toList(growable: false)
         : const <PlaceDiscoveryItem>[];
-
-    final prompt = json['google_fetch_prompt']?.toString().trim();
 
     return PlaceSearchResponse(
       searchMode: json['search_mode']?.toString() ?? 'GLOBAL',
@@ -791,12 +775,6 @@ class PlaceSearchResponse {
           : (json.containsKey('count')
               ? parseJsonInt(json['count'])
               : items.length),
-      canFetchFromGoogle: parseJsonBool(json['can_fetch_from_google']),
-      minGoogleQueryLength:
-          parseJsonInt(json['min_google_query_length'], fallback: 3),
-      googleFetchPrompt: (prompt != null && prompt.isNotEmpty)
-          ? prompt
-          : "Aradığınız mekanı bulamadınız mı? Google Haritalar'da Ara",
     );
   }
 }
@@ -809,7 +787,6 @@ class PlaceNearbyResponse {
     required this.radiusMeters,
     required this.items,
     required this.count,
-    required this.canFetchFromGoogle,
   });
 
   final String basePlaceId;
@@ -817,7 +794,6 @@ class PlaceNearbyResponse {
   final int radiusMeters;
   final List<PlaceDiscoveryItem> items;
   final int count;
-  final bool canFetchFromGoogle;
 
   factory PlaceNearbyResponse.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];
@@ -836,7 +812,6 @@ class PlaceNearbyResponse {
       count: json.containsKey('count')
           ? parseJsonInt(json['count'])
           : items.length,
-      canFetchFromGoogle: parseJsonBool(json['can_fetch_from_google']),
     );
   }
 }

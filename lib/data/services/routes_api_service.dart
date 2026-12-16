@@ -192,67 +192,6 @@ class RoutesApiService {
     );
   }
 
-  /// `POST /routes/discovery-deck/google-search`
-  ///
-  /// Elle Mekan Arama'da DB'de bulunamayan mekanı, kullanıcı "Ara" butonuna
-  /// bastığında destede seçili konumlarda Google Places'ta arar. [cities]
-  /// verilirse arama yalnızca o şehirlerde yapılır. Bulunan mekanlar
-  /// backend'de DB'ye kaydedilir ve deste kart formatında döner.
-  Future<DeckGoogleSearchResult> searchDeckPlacesOnGoogle({
-    required String query,
-    required Iterable<String> countryCodes,
-    Iterable<DeckSearchCity> cities = const <DeckSearchCity>[],
-    String lang = 'tr',
-  }) async {
-    final cleanedCities = cities
-        .where((c) => c.countryCode.trim().isNotEmpty && c.name.trim().isNotEmpty)
-        .map(
-          (c) => <String, String>{
-            'country_code': c.countryCode.trim().toUpperCase(),
-            'name': c.name.trim(),
-          },
-        )
-        .toList(growable: false);
-    final trimmedLang = lang.trim().isNotEmpty ? lang.trim() : 'tr';
-    final payload = await apiClient.post(
-      '/routes/discovery-deck/google-search',
-      body: <String, dynamic>{
-        'q': query.trim(),
-        'lang': trimmedLang,
-        'country_codes': countryCodes
-            .map((c) => c.trim().toUpperCase())
-            .where((c) => c.isNotEmpty)
-            .toSet()
-            .toList(growable: false),
-        if (cleanedCities.isNotEmpty) 'cities': cleanedCities,
-      },
-    );
-
-    final map = _requireMap(payload, '/routes/discovery-deck/google-search');
-    final rawItems = map['items'] is List ? map['items'] as List : const [];
-    final places = rawItems
-        .whereType<Map>()
-        .map(
-          (item) => SwipeDeckPlaceItem.fromJson(
-            Map<String, dynamic>.from(item),
-          ),
-        )
-        .where((place) => place.id.isNotEmpty)
-        .toList(growable: false);
-    final rawCountries =
-        map['searched_countries'] is List ? map['searched_countries'] as List : const [];
-    final labels = rawCountries
-        .whereType<Map>()
-        .map((l) => (l['label'] ?? '').toString().trim())
-        .where((l) => l.isNotEmpty)
-        .toList(growable: false);
-
-    return DeckGoogleSearchResult(
-      places: places,
-      searchedCountryLabels: labels,
-    );
-  }
-
   /// `GET /routes/deck-travelers`
   ///
   /// Swipe & Pick Gezgin Filtresi çekmecesi için güvenilir yerel (`LOCAL`) veya

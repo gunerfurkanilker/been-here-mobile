@@ -26,9 +26,6 @@ class PlacesStore extends ChangeNotifier {
   bool _hasMoreFeed = false;
   String? _feedSeed;
   bool _isSearchResultMode = false;
-  bool _canFetchFromGoogle = false;
-  String _googleFetchPrompt =
-      "Aradığınız mekanı bulamadınız mı? Google Haritalar'da Ara";
 
   List<UserFavoritePlaceList> _favoriteLists = const <UserFavoritePlaceList>[];
   PlaceListsQuota? _listsQuota;
@@ -81,8 +78,6 @@ class PlacesStore extends ChangeNotifier {
   bool get hasMoreFeed => _hasMoreFeed;
   String? get feedSeed => _feedSeed;
   bool get isSearchResultMode => _isSearchResultMode;
-  bool get canFetchFromGoogle => _canFetchFromGoogle;
-  String get googleFetchPrompt => _googleFetchPrompt;
 
   List<UserFavoritePlaceList> get favoriteLists => _favoriteLists;
   PlaceListsQuota? get listsQuota => _listsQuota;
@@ -126,7 +121,6 @@ class PlacesStore extends ChangeNotifier {
     _mutationErrorMessage = null;
     _isLoading = true;
     _isSearchResultMode = false;
-    _canFetchFromGoogle = false;
     _activeFeedContinents = const <String>[];
     _activeFeedRegions = const <String>[];
     _activeFeedCountryCodes = const <String>[];
@@ -390,8 +384,6 @@ class PlacesStore extends ChangeNotifier {
         _isSearchResultMode = true;
         _searchItems = _applyFavoriteListMembership(searchResponse.items);
         _searchTotalCount = searchResponse.totalCount;
-        _canFetchFromGoogle = searchResponse.canFetchFromGoogle;
-        _googleFetchPrompt = searchResponse.googleFetchPrompt;
         _hasMoreFeed = false;
         _cachePlaces(_searchItems);
         _hasCompletedInitialLoad = true;
@@ -424,7 +416,6 @@ class PlacesStore extends ChangeNotifier {
         if (requestId != _activeFilterRequestId) return;
 
         _isSearchResultMode = false;
-        _canFetchFromGoogle = false;
         _feedPage = feedResponse.page;
         _hasMoreFeed = feedResponse.hasMore;
         _feedTotalCount = feedResponse.totalCount;
@@ -547,7 +538,6 @@ class PlacesStore extends ChangeNotifier {
         radiusMeters: response.radiusMeters,
         items: flaggedItems,
         count: flaggedItems.length,
-        canFetchFromGoogle: response.canFetchFromGoogle,
       );
       _nearbyPlacesByPlaceId[placeId] = normalizedResponse;
       return normalizedResponse;
@@ -556,70 +546,6 @@ class PlacesStore extends ChangeNotifier {
       return null;
     } finally {
       _loadingNearbyPlaceIds.remove(placeId);
-      notifyListeners();
-    }
-  }
-
-  /// `POST /places/fetch-google` ile Google Haritalar üzerinden yeni mekan(lar) çeker.
-  Future<List<PlaceDiscoveryItem>> fetchFromGoogleFallback({
-    required String query,
-    String searchMode = 'GLOBAL',
-    String lang = 'tr',
-    double? lat,
-    double? lng,
-    int? radius,
-    String? googleType,
-  }) async {
-    final trimmed = query.trim();
-    if (trimmed.length < 3) {
-      _mutationErrorMessage =
-          'Google Haritalar araması için lütfen en az 3 karakterli bir mekan adı girin.';
-      _errorMessage = _mutationErrorMessage;
-      notifyListeners();
-      return const <PlaceDiscoveryItem>[];
-    }
-
-    _isMutating = true;
-    _mutationErrorMessage = null;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      final normalizedMode = searchMode == 'NEARBY' ? 'NEARBY' : 'GLOBAL';
-      final effectiveLat =
-          normalizedMode == 'NEARBY' ? (lat ?? defaultNearbyLat) : lat;
-      final effectiveLng =
-          normalizedMode == 'NEARBY' ? (lng ?? defaultNearbyLng) : lng;
-
-      final fetched = await apiService.fetchFromGoogle(
-        query: trimmed,
-        searchMode: normalizedMode,
-        lang: lang,
-        lat: effectiveLat,
-        lng: effectiveLng,
-        radius: radius,
-        googleType: googleType,
-      );
-
-      final marked = _applyFavoriteListMembership(
-        fetched
-            .map((p) => p.copyWith(isFromGoogleFallback: true))
-            .toList(growable: false),
-      );
-      _cachePlaces(marked);
-
-      if (marked.isNotEmpty) {
-        _searchItems = _prependUnique(_searchItems, marked);
-        _feedItems = _prependUnique(_feedItems, marked);
-      }
-      return marked;
-    } catch (error) {
-      final msg = _formatErrorMessage(error);
-      _mutationErrorMessage = msg;
-      _errorMessage = msg;
-      return const <PlaceDiscoveryItem>[];
-    } finally {
-      _isMutating = false;
       notifyListeners();
     }
   }
@@ -965,7 +891,6 @@ class PlacesStore extends ChangeNotifier {
         radiusMeters: entry.value.radiusMeters,
         items: updatedItems,
         count: updatedItems.length,
-        canFetchFromGoogle: entry.value.canFetchFromGoogle,
       );
     }
   }
@@ -1030,22 +955,9 @@ class PlacesStore extends ChangeNotifier {
           radiusMeters: entry.value.radiusMeters,
           items: updatedNearby,
           count: updatedNearby.length,
-          canFetchFromGoogle: entry.value.canFetchFromGoogle,
         );
       }
     }
-  }
-
-  List<PlaceDiscoveryItem> _prependUnique(
-    List<PlaceDiscoveryItem> existing,
-    List<PlaceDiscoveryItem> incoming,
-  ) {
-    final incomingIds = incoming.map((p) => p.id).toSet();
-    final remaining =
-        existing.where((item) => !incomingIds.contains(item.id));
-    return List<PlaceDiscoveryItem>.unmodifiable(
-      <PlaceDiscoveryItem>[...incoming, ...remaining],
-    );
   }
 
   bool _listsEqual(List<String> a, List<String> b) {

@@ -8,7 +8,6 @@ import 'package:been_here_mobile/data/stores/places_store.dart';
 import 'package:been_here_mobile/domain/models/place_discovery_models.dart';
 import 'package:been_here_mobile/domain/models/route_feed_models.dart';
 import 'package:been_here_mobile/ui/core/theme/been_here_theme.dart';
-import 'package:been_here_mobile/ui/core/widgets/been_here_search_panel.dart';
 import 'package:been_here_mobile/ui/features/home/view_models/home_feed_view_model.dart';
 import 'package:been_here_mobile/ui/features/search/view_models/place_search_view_model.dart';
 import 'package:been_here_mobile/ui/features/search/views/place_discovery_card.dart';
@@ -86,7 +85,6 @@ Map<String, dynamic> _buildPlaceJson({
   List<String> relatedRouteIds = const <String>['route-1'],
   bool? isFlagged,
   List<String> flaggedInListIds = const <String>[],
-  bool isFromGoogleFallback = false,
 }) {
   return <String, dynamic>{
     'id': id,
@@ -112,7 +110,6 @@ Map<String, dynamic> _buildPlaceJson({
     'related_route_ids': relatedRouteIds,
     'is_flagged': ?isFlagged,
     'flagged_in_list_ids': flaggedInListIds,
-    'is_from_google_fallback': isFromGoogleFallback,
   };
 }
 
@@ -333,7 +330,6 @@ void main() {
           relatedRouteIds: const <String>['route-istanbul-1', 'route-istanbul-2'],
           isFlagged: true,
           flaggedInListIds: const <String>['list-kultur'],
-          isFromGoogleFallback: true,
         ),
       );
 
@@ -371,7 +367,6 @@ void main() {
       expect(merged.relatedRouteIds, <String>['route-istanbul-1', 'route-istanbul-2']);
       expect(merged.photoAuthors, <String>['Zeynep Arslan (@zeynep_kesifte)']);
       expect(merged.categoryLabel, 'Gezilecek Yer');
-      expect(merged.isFromGoogleFallback, isTrue);
 
       // Güncellenmiş ham alanlar yansımalı
       expect(merged.shortSummary, 'Güncel özet metni.');
@@ -414,7 +409,6 @@ void main() {
           relatedRouteIds: const <String>['route-kapadokya'],
           isFlagged: true,
           flaggedInListIds: const <String>['list-1'],
-          isFromGoogleFallback: true,
         ),
       );
 
@@ -453,7 +447,6 @@ void main() {
       expect(decoded.relatedRouteIds, original.relatedRouteIds);
       expect(decoded.isFlagged, original.isFlagged);
       expect(decoded.flaggedInListIds, original.flaggedInListIds);
-      expect(decoded.isFromGoogleFallback, original.isFromGoogleFallback);
     });
 
     test('UserFavoritePlaceList.fromJson icon/icon_emoji, item_count, kota ve toJson alanlarini destekler', () {
@@ -540,7 +533,7 @@ void main() {
   // ===========================================================================
   // 2. PLACES API SERVICE — TÜM 14 ENDPOINT DOĞRULAMASI
   // ===========================================================================
-  group('2. PlacesApiService All 14 Endpoints (MockClient Verification)', () {
+  group('2. PlacesApiService Endpoints (MockClient Verification)', () {
     late List<http.Request> capturedRequests;
     late Future<http.Response> Function(http.Request request) handler;
     late BeenHereApiClient apiClient;
@@ -654,9 +647,6 @@ void main() {
             ],
             'count': 1,
             'total_count': 17,
-            'can_fetch_from_google': true,
-            'min_google_query_length': 3,
-            'google_fetch_prompt': 'Google Haritalar\'da Ara',
           });
 
       final res = await apiService.searchPlaces(
@@ -676,7 +666,6 @@ void main() {
         countryCode: 'TR',
         countryCodes: <String>['TR'],
         uiCategory: 'DESTINATION',
-        googleType: 'tourist_attraction',
         vibe: 'Tarihi',
         limit: 25,
       );
@@ -702,13 +691,11 @@ void main() {
         'country_code': 'TR',
         'country_codes': 'TR',
         'ui_category': 'DESTINATION',
-        'google_type': 'tourist_attraction',
         'vibe': 'Tarihi',
         'limit': '25',
       });
       expect(res.searchMode, 'NEARBY');
       expect(res.totalCount, 17);
-      expect(res.canFetchFromGoogle, isTrue);
       expect(res.items.single.name, 'Saat Kulesi');
 
       capturedRequests.clear();
@@ -785,7 +772,6 @@ void main() {
               _buildPlaceJson(id: 'place-nearby-1', name: 'Kayaköy'),
             ],
             'count': 1,
-            'can_fetch_from_google': false,
           });
 
       final res = await apiService.fetchNearbyPlaces(
@@ -806,50 +792,6 @@ void main() {
       expect(req.headers['Authorization'], 'Bearer dev:test-user');
       expect(res.radiusMeters, 4000);
       expect(res.items.single.name, 'Kayaköy');
-    });
-
-    test('6) POST /places/fetch-google Google fallback istegi gonderir ve opsiyonel bos alanlari cikarir', () async {
-      handler = (_) async => _envelopeResponse(
-            <Map<String, dynamic>>[
-              _buildPlaceJson(id: 'gp-1', name: 'Pamukkale Travertenleri'),
-            ],
-            statusCode: 201,
-          );
-
-      final items = await apiService.fetchFromGoogle(
-        query: '  Pamukkale Travertenleri  ',
-        searchMode: 'NEARBY',
-        lang: 'tr',
-        lat: 37.9204,
-        lng: 29.1235,
-        radius: 5000,
-        googleType: 'natural_feature',
-      );
-
-      final req = capturedRequests.single;
-      expect(req.method, 'POST');
-      expect(req.url.path, '/places/fetch-google');
-      expect(req.url.queryParameters, isEmpty);
-      expect(req.headers['Authorization'], 'Bearer dev:test-user');
-      expect(jsonDecode(req.body), <String, dynamic>{
-        'query': 'Pamukkale Travertenleri',
-        'search_mode': 'NEARBY',
-        'lang': 'tr',
-        'lat': 37.9204,
-        'lng': 29.1235,
-        'radius': 5000,
-        'google_type': 'natural_feature',
-      });
-      expect(items.single.name, 'Pamukkale Travertenleri');
-
-      // Opsiyonel alanlar boşken body sade olmalı
-      capturedRequests.clear();
-      await apiService.fetchFromGoogle(query: 'Efes', googleType: '   ');
-      expect(jsonDecode(capturedRequests.single.body), <String, dynamic>{
-        'query': 'Efes',
-        'search_mode': 'GLOBAL',
-        'lang': 'tr',
-      });
     });
 
     test('7) POST /places/:id/vibes bosluklari temizler ve vibe oyu gonderir', () async {
@@ -1077,9 +1019,6 @@ void main() {
   // 3. PLACES STORE & VIEWMODEL UZAK DURUM AKIŞLARI
   // ===========================================================================
   group('3. PlacesStore & PlaceSearchViewModel Remote State Flows', () {
-    // Google Places varsayılan olarak askıda; bu grup açık akışı test eder.
-    setUp(() => BeenHereApiConfig.googlePlacesEnabled = true);
-    tearDown(() => BeenHereApiConfig.googlePlacesEnabled = false);
 
     late List<http.Request> requests;
     late Future<http.Response> Function(http.Request request) router;
@@ -1200,7 +1139,7 @@ void main() {
     });
 
     testWidgets(
-      'Arama debounce (5 sn + 3 karakter), cografya filtresi, nearby ve Google fallback calisir',
+      'Arama debounce (5 sn + 3 karakter), cografya filtresi ve nearby calisir',
       (WidgetTester tester) async {
         setupWithRouter((http.Request req) async {
           if (req.url.path == '/places/lists/me') {
@@ -1236,19 +1175,7 @@ void main() {
                       _buildPlaceJson(id: 'search-1', name: 'Kapadokya Vadisi'),
                     ],
               'count': q == 'Gizli Kanyon' ? 0 : 1,
-              'can_fetch_from_google': true,
-              'min_google_query_length': 3,
-              'google_fetch_prompt':
-                  'Aradığınız mekanı bulamadınız mı? Google Haritalar\'da Ara',
             });
-          }
-          if (req.url.path == '/places/fetch-google') {
-            return _envelopeResponse(
-              <Map<String, dynamic>>[
-                _buildPlaceJson(id: 'gp-99', name: 'Gizli Kanyon Terası'),
-              ],
-              statusCode: 201,
-            );
           }
           return _envelopeResponse(<String, dynamic>{});
         }, feedPageSize: 10);
@@ -1293,20 +1220,12 @@ void main() {
         expect(searchReq.url.queryParameters['q'], 'Kapadokya');
         expect(searchReq.url.queryParameters['continent'], 'EUROPE');
         expect(vm.displayedPlaces.single.name, 'Kapadokya Vadisi');
-        expect(vm.canFetchFromGoogle, isTrue);
 
-        // 4. Manuel executeTextSearchNow() -> 'Gizli Kanyon' boş sonuç döner, Google fallback ekler
+        // 4. Manuel executeTextSearchNow() -> 'Gizli Kanyon' boş sonuç döner
         vm.onSearchInputChanged('Gizli Kanyon');
         expect(vm.executeTextSearchNow(), isTrue);
         await tester.pump();
         expect(vm.displayedPlaces, isEmpty);
-        expect(vm.canFetchFromGoogle, isTrue);
-
-        final fetched = await vm.fetchFromGoogleMapsFallbackAsync();
-        expect(fetched.single.id, 'gp-99');
-        expect(fetched.single.isFromGoogleFallback, isTrue);
-        expect(vm.displayedPlaces.first.id, 'gp-99');
-        expect(vm.displayedPlaces.first.isFromGoogleFallback, isTrue);
 
         // 5. Yakınımdaki Mekanlar modu -> NEARBY + default lat/lng göndermeli
         vm.toggleNearbySearch();
@@ -1394,7 +1313,6 @@ void main() {
             'items': <Map<String, dynamic>>[
               _buildPlaceJson(id: 'place-near', name: 'Halikarnas Mozolesi'),
             ],
-            'can_fetch_from_google': false,
           });
         }
         if (req.url.path == '/places/place-1/vibes') {
@@ -1685,144 +1603,6 @@ void main() {
     });
 
     testWidgets(
-      'effectiveGoogleFallbackQuery oncelik sirasi ve remote shouldShowNotFoundBannerAtEnd kurallari dogru calisir',
-      (WidgetTester tester) async {
-        bool returnEmptyFeed = true;
-        setupWithRouter((http.Request req) async {
-          if (req.url.path == '/places/lists/me') {
-            return _envelopeResponse(<String, dynamic>{
-              'items': <Map<String, dynamic>>[],
-              'count': 0,
-              'suggested_next_title': 'Favori Liste 1',
-              'quota': <String, dynamic>{'is_premium': false},
-            });
-          }
-          if (req.url.path == '/places/feed') {
-            return _envelopeResponse(<String, dynamic>{
-              'page': 1,
-              'limit': 10,
-              'seed': 's1',
-              'has_more': false,
-              'items': returnEmptyFeed
-                  ? <Map<String, dynamic>>[]
-                  : <Map<String, dynamic>>[
-                      _buildPlaceJson(id: 'feed-1', name: 'Galata Kulesi'),
-                    ],
-            });
-          }
-          if (req.url.path == '/places/search') {
-            return _envelopeResponse(<String, dynamic>{
-              'search_mode': 'GLOBAL',
-              'items': <Map<String, dynamic>>[
-                _buildPlaceJson(id: 'search-1', name: 'Efes Antik Kenti'),
-              ],
-              'count': 1,
-              'can_fetch_from_google': false,
-            });
-          }
-          return _envelopeResponse(<String, dynamic>{});
-        }, feedPageSize: 10);
-
-        // 1. Uzak modda bos sonuc -> banner gorunur ve fallback 'Popüler Turistik Mekanlar' olur
-        await vm.initializePlaces();
-        expect(vm.isUsingRemoteData, isTrue);
-        expect(vm.displayedPlaces, isEmpty);
-        expect(vm.shouldShowNotFoundBannerAtEnd, isTrue);
-        expect(vm.effectiveGoogleFallbackQuery, 'Popüler Turistik Mekanlar');
-
-        // 2. Uzak modda dolu vitrin + filtresiz -> banner gizli ve fallback bos
-        returnEmptyFeed = false;
-        await vm.refreshPlaces();
-        expect(vm.displayedPlaces, hasLength(1));
-        expect(vm.shouldShowNotFoundBannerAtEnd, isFalse);
-        expect(vm.effectiveGoogleFallbackQuery, '');
-
-        // 3. Agac sehir / ulke / kita secimi -> banner acilir, etiketler + 'gezilecek yerler'
-        vm.toggleCityCheckbox('Fethiye');
-        await tester.pump();
-        expect(vm.shouldShowNotFoundBannerAtEnd, isTrue);
-        expect(vm.effectiveGoogleFallbackQuery, 'Fethiye gezilecek yerler');
-
-        vm.toggleCityCheckbox('Fethiye');
-        vm.toggleCountryCheckbox('IT');
-        await tester.pump();
-        expect(vm.shouldShowNotFoundBannerAtEnd, isTrue);
-        expect(vm.effectiveGoogleFallbackQuery, 'İtalya gezilecek yerler');
-
-        vm.toggleContinentCheckbox(ContinentFilter.asia);
-        await tester.pump();
-        expect(vm.effectiveGoogleFallbackQuery, 'İtalya Asya gezilecek yerler');
-        vm.resetToGlobal();
-        await tester.pump();
-
-        // 4. Aktif konum filtre haplari -> '<etiketler> gezilecek yerler'
-        vm.applyFilterPills(<RouteFeedFilterPill>[
-          const RouteFeedFilterPill(
-            id: 'city:marmaris',
-            type: RouteFilterPillType.city,
-            label: 'Marmaris',
-            cityName: 'Marmaris',
-            countryCode: 'TR',
-          ),
-          const RouteFeedFilterPill(
-            id: 'country:IT',
-            type: RouteFilterPillType.country,
-            label: 'İtalya',
-            countryCode: 'IT',
-          ),
-        ]);
-        await tester.pump();
-        expect(vm.shouldShowNotFoundBannerAtEnd, isTrue);
-        expect(
-          vm.effectiveGoogleFallbackQuery,
-          'Marmaris İtalya gezilecek yerler',
-        );
-
-        // Konum haplari pasife cekilirse ve sonuclar doluysa fallback bos olur
-        vm.toggleFilterPill('city:marmaris');
-        vm.toggleFilterPill('country:IT');
-        await tester.pump();
-        expect(vm.shouldShowNotFoundBannerAtEnd, isTrue);
-        expect(vm.effectiveGoogleFallbackQuery, '');
-
-        // 5. Oncelik sirasi: draft > committed/keyword > konum filtresi
-        vm.toggleFilterPill('city:marmaris');
-        await tester.pump();
-        expect(vm.effectiveGoogleFallbackQuery, 'Marmaris gezilecek yerler');
-
-        vm.onSearchInputChanged('Kapadokya');
-        expect(vm.executeTextSearchNow(), isTrue);
-        await tester.pump();
-        expect(vm.effectiveGoogleFallbackQuery, 'Kapadokya');
-
-        vm.onSearchInputChanged('Efes Antik');
-        expect(vm.effectiveGoogleFallbackQuery, 'Efes Antik');
-        vm.clearSearchInput();
-        await tester.pump();
-
-        // 6. Statik (legacy) modda showcase filtrelerinde banner acilmaz
-        final staticVm = PlaceSearchViewModel();
-        addTearDown(staticVm.dispose);
-        expect(staticVm.isUsingRemoteData, isFalse);
-        expect(staticVm.shouldShowNotFoundBannerAtEnd, isFalse);
-        staticVm.applyFilterPills(<RouteFeedFilterPill>[
-          const RouteFeedFilterPill(
-            id: 'region:western_europe',
-            type: RouteFilterPillType.region,
-            label: 'Batı Avrupa',
-            regionId: 'western_europe',
-            continent: ContinentFilter.europe,
-          ),
-        ]);
-        expect(staticVm.shouldShowNotFoundBannerAtEnd, isFalse);
-        expect(
-          staticVm.effectiveGoogleFallbackQuery,
-          'Batı Avrupa gezilecek yerler',
-        );
-      },
-    );
-
-    testWidgets(
       'Ilce filtresi (selectedDistricts ve RouteFilterPillType.district) districts parametresi gonderir ve total_count gunceller',
       (WidgetTester tester) async {
         setupWithRouter((http.Request req) async {
@@ -1859,7 +1639,6 @@ void main() {
               ],
               'count': 1,
               'total_count': 5,
-              'can_fetch_from_google': true,
             });
           }
           return _envelopeResponse(<String, dynamic>{});
@@ -1877,8 +1656,6 @@ void main() {
         expect(treeDistrictReq.url.queryParameters['district'], 'Beyoğlu');
         expect(treeDistrictReq.url.queryParameters['districts'], 'Beyoğlu');
         expect(vm.geographyFilteredPlacesCount, 8);
-        expect(vm.shouldShowNotFoundBannerAtEnd, isTrue);
-        expect(vm.effectiveGoogleFallbackQuery, 'Beyoğlu gezilecek yerler');
 
         // 2. RouteFilterPillType.district hapi -> keyword'e degil districts + cities parametrelerine gider
         vm.applyFilterPills(<RouteFeedFilterPill>[
@@ -1999,9 +1776,6 @@ void main() {
   // 4. PLACE SEARCH SCREEN WIDGET ENTEGRASYON TESTLERİ
   // ===========================================================================
   group('4. PlaceSearchScreen Widget Integration Tests (MockClient Remote Mode)', () {
-    // Google Places varsayılan olarak askıda; bu grup açık akışı test eder.
-    setUp(() => BeenHereApiConfig.googlePlacesEnabled = true);
-    tearDown(() => BeenHereApiConfig.googlePlacesEnabled = false);
 
     Future<({
       PlaceSearchViewModel placeVm,
@@ -2572,282 +2346,6 @@ void main() {
       expect(calledRequests, contains('DELETE /places/lists/list-created'));
       expect(find.text('Hafta Sonu Kaçamağı'), findsNothing);
       expect(find.text('Free Plan: 1/3 Liste • Maks. 10 mekan/liste'), findsOneWidget);
-
-      await unmountAndDispose(tester, deps);
-    });
-
-    testWidgets('Google Maps fallback karti >= 3 karakterde POST /places/fetch-google tetikler', (WidgetTester tester) async {
-      final calledRequests = <String>[];
-      Map<String, dynamic>? googleFetchBody;
-
-      final deps = await mountScreen(
-        tester,
-        handler: (http.Request req) async {
-          calledRequests.add('${req.method} ${req.url.path}');
-          if (req.url.path == '/places/lists/me') {
-            return _envelopeResponse(<String, dynamic>{
-              'items': <Map<String, dynamic>>[],
-              'count': 0,
-              'suggested_next_title': 'Favori Liste 1',
-              'quota': <String, dynamic>{'is_premium': false},
-            });
-          }
-          if (req.url.path == '/places/feed') {
-            return _envelopeResponse(<String, dynamic>{
-              'page': 1,
-              'limit': 10,
-              'seed': 's1',
-              'has_more': false,
-              'items': <Map<String, dynamic>>[
-                _buildPlaceJson(id: 'feed-1', name: 'Galata Kulesi'),
-              ],
-            });
-          }
-          if (req.url.path == '/places/search') {
-            return _envelopeResponse(<String, dynamic>{
-              'search_mode': 'GLOBAL',
-              'items': <Map<String, dynamic>>[],
-              'count': 0,
-              'can_fetch_from_google': true,
-              'min_google_query_length': 3,
-              'google_fetch_prompt':
-                  'Aradığınız mekanı bulamadınız mı? Google Haritalar\'da Ara',
-            });
-          }
-          if (req.url.path == '/places/fetch-google' && req.method == 'POST') {
-            googleFetchBody = jsonDecode(req.body) as Map<String, dynamic>;
-            return _envelopeResponse(
-              <Map<String, dynamic>>[
-                _buildPlaceJson(
-                  id: 'gp-pamukkale',
-                  name: 'Pamukkale Travertenleri',
-                  city: 'Denizli',
-                ),
-              ],
-              statusCode: 201,
-            );
-          }
-          return _envelopeResponse(<String, dynamic>{});
-        },
-      );
-
-      // 1. Arama çubuğuna dokun -> BeenHereSearchPanel üzerinden < 3 karakter ("Ab") ara
-      await tester.tap(find.text('Ülke, konum veya şehir ismi ile ara...'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BeenHereSearchPanel), findsOneWidget);
-
-      await tester.enterText(
-        find.descendant(
-          of: find.byType(BeenHereSearchPanel),
-          matching: find.byType(TextField),
-        ),
-        'Ab',
-      );
-      await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, 'Arama'));
-      await tester.pumpAndSettle();
-
-      // 2 karakterle Google Maps butonuna basıldığında istek atılmamalı ve uyarı gösterilmeli
-      expect(find.text('Aradığınız mekanı bulamadınız mı?'), findsOneWidget);
-      await tester.tap(find.text('Google Haritalar\'da Ara'));
-      await tester.pumpAndSettle();
-
-      expect(calledRequests, isNot(contains('POST /places/fetch-google')));
-      expect(
-        find.text(
-          '⚠️ Google Haritalar araması için lütfen en az 3 karakter girin.',
-        ),
-        findsOneWidget,
-      );
-
-      // Açık SnackBar'ı kapat ki sonraki ekrandaki alt aksiyon butonunu engellemesin
-      ScaffoldMessenger.of(
-        tester.element(find.byType(PlaceSearchScreen)),
-      ).hideCurrentSnackBar();
-      await tester.pumpAndSettle();
-
-      // 2. Önceki kısa kelime hapını temizle ve >= 3 karakter ("Pamukkale Travertenleri") ara
-      await tester.tap(find.byKey(const ValueKey<String>('remove_pill_keyword:ab')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Ülke, konum veya şehir ismi ile ara...'));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.descendant(
-          of: find.byType(BeenHereSearchPanel),
-          matching: find.byType(TextField),
-        ),
-        'Pamukkale Travertenleri',
-      );
-      await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, 'Arama'));
-      await tester.pumpAndSettle();
-
-      final googleButton = find.text(
-        '"Pamukkale Travertenleri" İçin Google Haritalar\'da Ara',
-      );
-      expect(googleButton, findsOneWidget);
-
-      await tester.tap(googleButton);
-      await tester.pumpAndSettle();
-
-      expect(calledRequests, contains('POST /places/fetch-google'));
-      expect(googleFetchBody, <String, dynamic>{
-        'query': 'Pamukkale Travertenleri',
-        'search_mode': 'GLOBAL',
-        'lang': 'tr',
-      });
-      expect(find.text('Pamukkale Travertenleri'), findsOneWidget);
-
-      await unmountAndDispose(tester, deps);
-    });
-
-    testWidgets('Aktif konum filtresi ile Google fallback turetir ve POST /places/fetch-google gonderir', (WidgetTester tester) async {
-      final calledRequests = <String>[];
-      Map<String, dynamic>? googleFetchBody;
-
-      final deps = await mountScreen(
-        tester,
-        handler: (http.Request req) async {
-          calledRequests.add('${req.method} ${req.url.path}');
-          if (req.url.path == '/places/lists/me') {
-            return _envelopeResponse(<String, dynamic>{
-              'items': <Map<String, dynamic>>[],
-              'count': 0,
-              'suggested_next_title': 'Favori Liste 1',
-              'quota': <String, dynamic>{'is_premium': false},
-            });
-          }
-          if (req.url.path == '/places/feed') {
-            return _envelopeResponse(<String, dynamic>{
-              'page': 1,
-              'limit': 10,
-              'seed': 's1',
-              'has_more': false,
-              'items': <Map<String, dynamic>>[
-                _buildPlaceJson(id: 'feed-1', name: 'Galata Kulesi'),
-              ],
-            });
-          }
-          if (req.url.path == '/places/fetch-google' && req.method == 'POST') {
-            googleFetchBody = jsonDecode(req.body) as Map<String, dynamic>;
-            return _envelopeResponse(
-              <Map<String, dynamic>>[
-                _buildPlaceJson(
-                  id: 'gp-marmaris-1',
-                  name: 'Marmaris Kalesi',
-                  city: 'Marmaris',
-                ),
-              ],
-              statusCode: 201,
-            );
-          }
-          return _envelopeResponse(<String, dynamic>{});
-        },
-      );
-
-      // Arama panelinden konum filtresi olarak "Marmaris" sec
-      await tester.tap(find.text('Ülke, konum veya şehir ismi ile ara...'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Marmaris').first);
-      await tester.pump();
-      await tester.tap(find.text('Arama (1)'));
-      await tester.pumpAndSettle();
-
-      final googleButton = find.text(
-        '"Marmaris gezilecek yerler" İçin Google Haritalar\'da Ara',
-      );
-      await tester.scrollUntilVisible(
-        googleButton,
-        300,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const PageStorageKey<String>('place-search-list')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.pumpAndSettle();
-      expect(googleButton, findsOneWidget);
-
-      await tester.tap(googleButton);
-      await tester.pumpAndSettle();
-
-      expect(calledRequests, contains('POST /places/fetch-google'));
-      expect(googleFetchBody, <String, dynamic>{
-        'query': 'Marmaris gezilecek yerler',
-        'search_mode': 'GLOBAL',
-        'lang': 'tr',
-      });
-      expect(find.text('Marmaris Kalesi'), findsOneWidget);
-
-      await unmountAndDispose(tester, deps);
-    });
-
-    testWidgets('Bos remote sonuclarda Google fallback karti gosterir ve Populer Turistik Mekanlar sorgusu atar', (WidgetTester tester) async {
-      final calledRequests = <String>[];
-      Map<String, dynamic>? googleFetchBody;
-
-      final deps = await mountScreen(
-        tester,
-        handler: (http.Request req) async {
-          calledRequests.add('${req.method} ${req.url.path}');
-          if (req.url.path == '/places/lists/me') {
-            return _envelopeResponse(<String, dynamic>{
-              'items': <Map<String, dynamic>>[],
-              'count': 0,
-              'suggested_next_title': 'Favori Liste 1',
-              'quota': <String, dynamic>{'is_premium': false},
-            });
-          }
-          if (req.url.path == '/places/feed') {
-            return _envelopeResponse(<String, dynamic>{
-              'page': 1,
-              'limit': 10,
-              'seed': 's1',
-              'has_more': false,
-              'items': <Map<String, dynamic>>[],
-            });
-          }
-          if (req.url.path == '/places/fetch-google' && req.method == 'POST') {
-            googleFetchBody = jsonDecode(req.body) as Map<String, dynamic>;
-            return _envelopeResponse(
-              <Map<String, dynamic>>[
-                _buildPlaceJson(
-                  id: 'gp-populer-1',
-                  name: 'Ayasofya Camii',
-                  city: 'İstanbul',
-                ),
-              ],
-              statusCode: 201,
-            );
-          }
-          return _envelopeResponse(<String, dynamic>{});
-        },
-      );
-
-      expect(
-        find.text('Seçilen bölge/şehir filtresinde henüz keşif noktası bulunmuyor.'),
-        findsNothing,
-      );
-      expect(find.text('Aradığınız mekanı bulamadınız mı?'), findsOneWidget);
-
-      final googleButton = find.text(
-        '"Popüler Turistik Mekanlar" İçin Google Haritalar\'da Ara',
-      );
-      expect(googleButton, findsOneWidget);
-
-      await tester.tap(googleButton);
-      await tester.pumpAndSettle();
-
-      expect(calledRequests, contains('POST /places/fetch-google'));
-      expect(googleFetchBody, <String, dynamic>{
-        'query': 'Popüler Turistik Mekanlar',
-        'search_mode': 'GLOBAL',
-        'lang': 'tr',
-      });
-      expect(find.text('Ayasofya Camii'), findsOneWidget);
 
       await unmountAndDispose(tester, deps);
     });

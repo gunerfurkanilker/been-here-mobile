@@ -85,77 +85,6 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
     }
   }
 
-  Future<void> _handleGoogleFallbackTap(BuildContext context) async {
-    final vm = widget.viewModel;
-    final messenger = ScaffoldMessenger.of(context);
-    final query = vm.effectiveGoogleFallbackQuery;
-
-    if ((vm.isUsingRemoteData || vm.searchMode == PlaceSearchMode.globalSearch) &&
-        query.length < 3) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            '⚠️ Google Haritalar araması için lütfen en az 3 karakter girin.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (vm.isUsingRemoteData) {
-      final fetched = await vm.fetchFromGoogleMapsFallbackAsync(
-        customQuery: query,
-      );
-      if (!mounted) return;
-      messenger.hideCurrentSnackBar();
-      final mutationError = vm.mutationErrorMessage;
-      if (mutationError != null && mutationError.isNotEmpty) {
-        messenger.showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text('⚠️ $mutationError'),
-          ),
-        );
-        return;
-      }
-      if (fetched.isNotEmpty) {
-        messenger.showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              '🗺️ "${fetched.first.name}" Google Haritalar\'dan çekilerek listeye eklendi!',
-            ),
-          ),
-        );
-      } else {
-        messenger.showSnackBar(
-          const SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              'Google Haritalar üzerinde bu aramayla eşleşen yeni mekan bulunamadı.',
-            ),
-          ),
-        );
-      }
-      return;
-    }
-
-    final created = vm.fetchFromGoogleMapsFallback();
-    if (created != null) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            '🗺️ "${created.name}" Google Haritalar\'dan çekilerek listeye eklendi!',
-          ),
-        ),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -164,7 +93,6 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
         final vm = widget.viewModel;
         final places = vm.displayedPlaces;
         final isNearbyMode = vm.searchMode == PlaceSearchMode.nearby;
-        final showEndFallbackCard = vm.shouldShowNotFoundBannerAtEnd;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -203,7 +131,7 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
             const SizedBox(height: 10),
 
             // =================================================================
-            // 3. MEKAN KARTLARI LİSTESİ + LİSTE SONU "ARADIĞINIZ MEKANI BULAMADINIZ MI?" AKIŞI
+            // 3. MEKAN KARTLARI LİSTESİ
             // =================================================================
             Expanded(
               child: _buildPlacesBody(
@@ -211,7 +139,6 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
                 vm: vm,
                 places: places,
                 isNearbyMode: isNearbyMode,
-                showEndFallbackCard: showEndFallbackCard,
               ),
             ),
           ],
@@ -399,7 +326,6 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
     required PlaceSearchViewModel vm,
     required List<PlaceDiscoveryItem> places,
     required bool isNearbyMode,
-    required bool showEndFallbackCard,
   }) {
     if (vm.isLoading && places.isEmpty) {
       return Center(
@@ -479,7 +405,7 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
       );
     }
 
-    if (places.isEmpty && !showEndFallbackCard) {
+    if (places.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -511,7 +437,7 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
       );
     }
 
-    final footerCount = (showEndFallbackCard ? 1 : 0) + (vm.isLoadingMore ? 1 : 0);
+    final footerCount = vm.isLoadingMore ? 1 : 0;
     final listView = ListView.builder(
       key: const PageStorageKey<String>('place-search-list'),
       controller: _scrollController,
@@ -528,7 +454,7 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
             child: OsmAttributionNote(textAlign: TextAlign.center),
           );
         }
-        if (vm.isLoadingMore && index == places.length + (showEndFallbackCard ? 1 : 0)) {
+        if (vm.isLoadingMore && index == places.length) {
           return const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(
@@ -538,18 +464,6 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2.2),
               ),
             ),
-          );
-        }
-
-        // Listenin sonuna gelindiğinde "Aradığınız mekanı bulamadınız mı?" kartı
-        if (showEndFallbackCard && index == places.length) {
-          return _NotFoundGoogleFallbackCard(
-            searchQuery: vm.effectiveGoogleFallbackQuery,
-            searchMode: vm.searchMode,
-            hasAnyResults: places.isNotEmpty,
-            promptText: vm.googleFetchPrompt,
-            isLoading: vm.isMutating,
-            onTapGoogleSearch: () => unawaited(_handleGoogleFallbackTap(context)),
           );
         }
 
@@ -2013,117 +1927,6 @@ class _PlaceDetailContributionSheetState
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: BeenHereColors.textPrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Listenin sonunda görünen "Aradığınız mekanı bulamadınız mı? Google Haritalar'da Ara" kartı
-class _NotFoundGoogleFallbackCard extends StatelessWidget {
-  const _NotFoundGoogleFallbackCard({
-    required this.searchQuery,
-    required this.searchMode,
-    required this.hasAnyResults,
-    required this.onTapGoogleSearch,
-    this.promptText = "Aradığınız mekanı bulamadınız mı? Google Haritalar'da Ara",
-    this.isLoading = false,
-  });
-
-  final String searchQuery;
-  final PlaceSearchMode searchMode;
-  final bool hasAnyResults;
-  final String promptText;
-  final bool isLoading;
-  final VoidCallback onTapGoogleSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final isNearby = searchMode == PlaceSearchMode.nearby;
-    final cleanQuery = searchQuery.trim();
-
-    return Container(
-      margin: const EdgeInsets.only(top: 4, bottom: 16),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: BeenHereColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: BeenHereColors.primaryCompass.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: BeenHereColors.primaryCompass.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.add_location_alt_rounded,
-                  color: BeenHereColors.primaryCompass,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Aradığınız mekanı bulamadınız mı?',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                        color: BeenHereColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      isNearby
-                          ? 'Yakın çevrenizde henüz listelenmemiş noktaları Google Haritalar üzerinden anında çekebilirsiniz.'
-                          : cleanQuery.isEmpty
-                              ? promptText
-                              : '"$cleanQuery" için Google Haritalar (Places API) veritabanını sorgulayabilirsiniz.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: BeenHereColors.textSecondary,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: isLoading ? null : onTapGoogleSearch,
-              icon: isLoading
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.travel_explore_rounded, size: 18),
-              label: Text(
-                isLoading
-                    ? 'Google Haritalar\'da Aranıyor...'
-                    : (cleanQuery.length >= 3
-                        ? '"$cleanQuery" İçin Google Haritalar\'da Ara'
-                        : 'Google Haritalar\'da Ara'),
               ),
             ),
           ),
